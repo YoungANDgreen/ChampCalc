@@ -36,7 +36,7 @@ async function load() {
       if (!st.completed && st.name !== 'STATUS_SCHEDULED') continue; // canceled, postponed, in progress
       for (const x of [h, a]) { const t = x.team; teams[t.id] = teams[t.id] || { id: t.id, ab: t.abbreviation, loc: t.location, nick: t.name, color: t.color || '555555', alt: t.alternateColor || 'cccccc', logo: t.logo || `https://a.espncdn.com/i/teamlogos/ncaa/500/${t.id}.png`, conf: +t.conferenceId }; }
       const note = (c.notes && c.notes[0] && c.notes[0].headline) || '';
-      games.push({ id: e.id, date: e.date, wk, h: h.team.id, a: a.team.id, hs: +h.score, as: +a.score, done: !!st.completed, conf: !!c.conferenceCompetition, neutral: !!c.neutralSite, ccg: /championship/i.test(note) && !/FCS|Division/i.test(note) && h.team.conferenceId === a.team.conferenceId && !!CONFS[+h.team.conferenceId] });
+      games.push({ id: e.id, date: e.date, wk, h: h.team.id, a: a.team.id, hs: +h.score, as: +a.score, done: !!st.completed, conf: !!c.conferenceCompetition && wk <= 14 /* games after title weekend, such as Army-Navy, do not count in conference standings */, neutral: !!c.neutralSite, ccg: /championship/i.test(note) && !/FCS|Division/i.test(note) && h.team.conferenceId === a.team.conferenceId && !!CONFS[+h.team.conferenceId] });
     }
   }
   const fpi = {};
