@@ -5,7 +5,7 @@
   const fmt = n => Math.round(n).toLocaleString('en-US');
   const pc = x => { const v = 100 * x; return (v === 0 ? '0' : v >= 99.95 ? '100' : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(2) : '<0.01') + '%'; };
   const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-  let N = null, NE = null, ncur = 0, npicks = [], njob = 0;
+  let N = null, NE = null, ncur = 0, npicks = [], njob = 0, ndiv = null;
   let INDEX = null, D = null, E = null, CFP = null, cur = 0, slug = '', flying = null;
   const cache = {};
   const load = f => cache[f] ? Promise.resolve(cache[f]) : fetch('data/' + f + '.json').then(r => { if (!r.ok) throw new Error(f); return r.json(); }).then(j => (cache[f] = j));
@@ -32,7 +32,6 @@
   /* tabs + routing */
   function drawTabs() {
     $('tabs').innerHTML = (INDEX.nfl ? `<button class="tab cfp" data-s="nfl" aria-pressed="${slug === 'nfl'}">NFL</button>` : '') + `<button class="tab cfp" data-s="cfp" aria-pressed="${slug === 'cfp'}">CFP</button>` + INDEX.confs.map(c => `<button class="tab" data-s="${c.slug}" aria-pressed="${slug === c.slug}">${c.name}</button>`).join('');
-    const on = $('tabs').querySelector('[aria-pressed="true"]'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) go(b.dataset.s); });
   function setHash(h) { try { history.replaceState(null, '', '#' + h); } catch (e) { location.hash = h; } try { localStorage.setItem('champcalc', h); } catch (e) { } }
@@ -326,7 +325,7 @@
   const nOdds = v => v === 0 ? '0%' : pc(v);
   function nflInit(teamId, animate) {
     NE = NFL.make({ n: N.teams.length, div: N.div, cf: N.cf, played: N.played, rem: N.rem.map(r => [r[0], r[1]]), rate: N.rate, ab: N.teams.map(t => t.ab), divName: N.divName, cfName: N.cfName });
-    view.innerHTML = `<nav id="npicker" aria-label="Pick a team"></nav><header class="top" id="ntop"></header>
+    view.innerHTML = `<nav class="tabs sub" id="ndivs" aria-label="Division"></nav><nav id="npicker" aria-label="Pick a team"></nav><section id="ns-div" style="margin-top:18px"></section><header class="top" id="ntop"></header>
     <section id="ns-seed"><h2>Where it lands <small>Share of simulated seasons at each seed</small></h2><div id="nseed"></div></section>
     <section id="ns-paths"><h2>Five most likely paths <small>Ranked by ESPN FPI win probabilities</small></h2><div class="paths" id="npaths"></div></section>
     <section id="ns-tree"><h2>The path tree <small>By final record. Tap a node to open it</small></h2>
@@ -338,6 +337,7 @@
     <section id="ns-guide"><h2>Rooting guide <small id="nguide-sub"></small></h2>
       <div class="legend"><span class="t-ok"><i class="dot"></i>Playoff chance if the listed team wins</span><span class="t-bad"><i class="dot"></i>If it loses</span></div><div class="guide" id="nguide"></div></section>
     <section><h2>Playoff picture <small>Seeded as if the season ended today. Tap a row to switch teams</small></h2><div id="ntables"></div></section>
+    <section><h2>Division races <small>All eight, in current order</small></h2><div id="ndivall" class="divgrid"></div></section>
     <section><details><summary>How the NFL breaks ties</summary>
       <p style="margin:0 0 4px;color:var(--muted);font-size:14px">Inside a division:</p>
       <ol><li><b>Head-to-head</b> record among the tied clubs.</li><li><b>Division record.</b></li><li><b>Record in common games.</b></li><li><b>Conference record.</b></li><li><b>Strength of victory</b>, the combined record of the teams a club beat.</li><li><b>Strength of schedule</b>, the combined record of every opponent.</li><li><b>Points-based steps</b>: conference and league rankings in points scored and allowed, net points, net touchdowns, then a coin toss.</li></ol>
@@ -346,7 +346,9 @@
       <p style="margin:0 0 14px;color:var(--muted);font-size:14px">When a step drops some clubs, the rest start over at the top. ChampCalc computes every step through strength of schedule exactly. A simulated game has a winner but no score, so the points-based steps cannot be computed for future games. Ties that reach them (${pc(N.est)} of simulated seasons have at least one) are settled by FPI rating as an estimate.</p></details></section>
     <section><div class="note" id="nnote"></div></section>`;
     $('npicker').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) nSelect(+b.dataset.t, true); });
-    $('ntables').addEventListener('click', e => { const r = e.target.closest('tr.row'); if (r) nSelect(+r.dataset.t, true); });
+    const rowPick = e => { const r = e.target.closest('tr.row'); if (r) { const t = +r.dataset.t; if (ndiv !== null) ndiv = N.div[t]; nSelect(t, true); } };
+    $('ntables').addEventListener('click', rowPick); $('ndivall').addEventListener('click', rowPick); $('ns-div').addEventListener('click', rowPick);
+    $('ndivs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (!b) return; ndiv = b.dataset.d === '' ? null : +b.dataset.d; nSelect(ndiv === null ? ncur : (N.div[ncur] === ndiv ? ncur : N.curDiv[ndiv][0]), false); });
     $('expand').onclick = () => setAll(true);
     $('collapse').onclick = () => { setAll(false); const b = document.querySelector('#tree button'); if (b) b.click(); };
     $('ngames').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (!b) return; const i = +b.dataset.g, s = +b.dataset.s; npicks[i] = npicks[i] === s ? null : s; nDrawGames(); nEval(); });
@@ -355,11 +357,30 @@
     $('nchalk').onclick = () => { N.rem.forEach((g, i) => { npicks[i] = g[3] >= 0.5 ? 1 : 0; }); nDrawGames(); nEval(); };
     npicks = N.rem.map(() => null);
     let i = N.teams.findIndex(t => t.id === String(teamId)); if (i < 0) i = N.cur[0][0];
+    if (ndiv !== null && N.div[i] !== ndiv) ndiv = N.div[i];
     nSelect(i, animate);
   }
   const seedNow = t => { const o = N.cur[N.cf[t]]; return o.indexOf(t) + 1; };
+  function divTable(d, head) {
+    const cell = v => `<td class="r num pctcell">${pc(v)}<em><b style="width:${100 * v}%"></b></em></td>`;
+    return (head ? `<h3 style="font-size:19px;text-transform:uppercase;margin:0 0 8px;color:var(--accent)">${N.divName[d]}</h3>` : '') + `<div class="tbl"><table style="min-width:${head ? 330 : 520}px"><tr><th>Team</th><th>Rec</th><th>Div</th>${head ? '' : '<th>Conf</th>'}<th class="r">Win division</th><th class="r">Playoffs</th>${head ? '' : '<th class="r">No. 1 seed</th>'}</tr>` +
+      N.curDiv[d].map(t => { const x = N.teams[t], s = N.stats[t]; return `<tr class="row${t === ncur ? ' sel' : ''}" data-t="${t}" tabindex="0"><td class="tm">${logo(x)}${head ? x.ab : x.loc}</td><td class="num">${nRec(t)}</td><td class="num">${x.dw}-${x.dl}${x.dt ? '-' + x.dt : ''}</td>${head ? '' : `<td class="num">${x.cw}-${x.cl}${x.ct ? '-' + x.ct : ''}</td>`}${cell(s.divw)}${s.dead ? '<td class="r" style="color:var(--bad)">Out</td>' : cell(s.make)}${head ? '' : cell(s.seed[0])}</tr>`; }).join('') + '</table></div>';
+  }
+  function nDivPanel() {
+    $('ndivs').innerHTML = `<button class="tab" data-d="" aria-pressed="${ndiv === null}">All teams</button>` + N.divName.map((nm, d) => `<button class="tab" data-d="${d}" aria-pressed="${ndiv === d}">${nm}</button>`).join('');
+    $('ndivall').innerHTML = N.divName.map((_, d) => `<div>${divTable(d, true)}</div>`).join('');
+    const el = $('ns-div'); if (ndiv === null) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false; const d = ndiv, ts = N.curDiv[d], inDiv = N.rem.map((g, k) => ({ k, g })).filter(o => N.div[o.g[0]] === d && N.div[o.g[1]] === d);
+    const B = NFL.make({ n: N.teams.length, div: N.div, cf: N.cf, played: N.played, rem: [], rate: N.rate, ab: N.teams.map(t => t.ab), divName: N.divName, cfName: N.cfName }), log = []; B.apply(new Uint8Array(0)); B.seeds(log);
+    const why = log.filter(l => l.indexOf(N.divName[d] + ':') === 0), lead = ts[0], fav = ts.slice().sort((a, b) => N.stats[b].divw - N.stats[a].divw)[0];
+    el.innerHTML = `<h2>${N.divName[d]} race <small>Current order. Tap a row to open that team</small></h2>${divTable(d, false)}
+      <p style="margin:12px 0 0;font-size:14.5px">${nName(lead)} leads at ${nRec(lead)}. ${fav === lead ? 'It is also the favorite to win the division at ' + pc(N.stats[lead].divw) + '.' : nName(fav) + ' is the model favorite to win it at ' + pc(N.stats[fav].divw) + ', ahead of ' + nName(lead) + ' at ' + pc(N.stats[lead].divw) + '.'}${why.length ? ' Ties in the current order: ' + why.map(l => l.replace(N.divName[d] + ': ', '')).join('; ') + '.' : ''}</p>
+      ${inDiv.length ? `<p style="margin:12px 0 6px;color:var(--muted);font-size:14px">Division games left (${inDiv.length}):</p><div class="must">${inDiv.map(o => `<span>${nName(o.g[0])} at ${nName(o.g[1])} <i class="num">Wk ${o.g[4]} · ${o.g[2]} · home ${pc(o.g[3])}</i></span>`).join('')}</div>` : '<p style="margin:12px 0 0;color:var(--muted);font-size:14px">No division games left.</p>'}`;
+  }
   function nPicker() {
-    $('npicker').innerHTML = [0, 1].map(c => `<div class="grp" style="margin-top:12px">${N.cfName[c]}</div><div class="picker npick">` + N.cur[c].map(t => `<button type="button" class="chip${nGone(t) ? ' dead' : ''}" data-t="${t}" aria-pressed="${t === ncur}" title="${nFull(t)}">${logo(N.teams[t])}<span>${N.teams[t].ab}</span><small class="num">${nGone(t) ? 'OUT' : N.stats[t].clinched ? 'IN' : nOdds(N.stats[t].make)}</small></button>`).join('') + '</div>').join('');
+    nDivPanel();
+    if (ndiv !== null) { $('npicker').innerHTML = `<div class="picker" style="grid-template-columns:repeat(4,minmax(0,1fr));padding-top:10px">` + N.curDiv[ndiv].map(t => `<button type="button" class="chip${nGone(t) ? ' dead' : ''}" data-t="${t}" aria-pressed="${t === ncur}" style="--sz:44px" title="${nFull(t)}">${logo(N.teams[t])}<span>${N.teams[t].ab}</span><small class="num">${nGone(t) ? 'OUT' : N.stats[t].clinched ? 'IN' : nOdds(N.stats[t].make)}</small></button>`).join('') + '</div>'; }
+    else $('npicker').innerHTML = [0, 1].map(c => `<div class="grp" style="margin-top:12px">${N.cfName[c]}</div><div class="picker npick">` + N.cur[c].map(t => `<button type="button" class="chip${nGone(t) ? ' dead' : ''}" data-t="${t}" aria-pressed="${t === ncur}" title="${nFull(t)}">${logo(N.teams[t])}<span>${N.teams[t].ab}</span><small class="num">${nGone(t) ? 'OUT' : N.stats[t].clinched ? 'IN' : nOdds(N.stats[t].make)}</small></button>`).join('') + '</div>').join('');
     const cell = v => `<td class="r num pctcell">${pc(v)}<em><b style="width:${100 * v}%"></b></em></td>`;
     $('ntables').innerHTML = [N.cf[ncur], 1 - N.cf[ncur]].map(c => `<h3 style="font-size:20px;text-transform:uppercase;margin:14px 0 8px;color:var(--accent)">${N.cfName[c]}</h3><div class="tbl"><table><tr><th>Seed</th><th>Team</th><th>Rec</th><th>Div</th><th>Conf</th><th class="r">Playoffs</th><th class="r">Division</th><th class="r">No. 1 seed</th><th class="r">Super Bowl</th></tr>` +
       N.cur[c].map((t, k) => { const x = N.teams[t], s = N.stats[t]; return `<tr class="row${t === ncur ? ' sel' : ''}" data-t="${t}" tabindex="0" ${k === 6 ? 'style="border-bottom:2px solid var(--accent)"' : ''}><td class="num">${k < 7 ? k + 1 : ''}</td><td class="tm">${logo(x)}${x.loc}</td><td class="num">${nRec(t)}</td><td class="num">${x.dw}-${x.dl}${x.dt ? '-' + x.dt : ''}</td><td class="num">${x.cw}-${x.cl}${x.ct ? '-' + x.ct : ''}</td>${s.dead ? '<td class="r" style="color:var(--bad)">Out</td>' : cell(s.make)}${cell(s.divw)}${cell(s.seed[0])}${cell(s.sb)}</tr>`; }).join('') + '</table></div>').join('');

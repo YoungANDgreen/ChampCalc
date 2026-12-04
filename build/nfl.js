@@ -50,7 +50,7 @@ module.exports = async function (OUT, season, useMock) {
   const C = { n, div, cf, played, rem, rate, ab: ids.map(id => teams[id].ab), divName: divs.map(d => d.name), cfName: ['AFC', 'NFC'] };
   const E = NFL.make(C), p = new Uint8Array(R);
   E.apply(p.fill(0)); // records so far are read before any simulated result is added
-  const base = NFL.make(Object.assign({}, C, { rem: [] })); base.apply(new Uint8Array(0)); const cur = base.seeds().order;
+  const base = NFL.make(Object.assign({}, C, { rem: [] })); base.apply(new Uint8Array(0)); const cur = base.seeds().order, curDiv = base.divOrder.map(o => o.slice());
   const rec = ids.map((_, t) => ({ w: base.W[t], l: base.L[t], t: base.T[t], dw: base.dW[t], dl: base.dL[t], dt: base.dT[t], cw: base.cW[t], cl: base.cL[t], ct: base.cT[t] }));
   // simulate
   const S = ids.map(() => ({ make: 0, divw: 0, seed: new Array(7).fill(0), conf: 0, sb: 0, byW: {}, lev: new Float64Array(R * 2), sig: new Map() }));
@@ -93,7 +93,7 @@ module.exports = async function (OUT, season, useMock) {
     if (want) { if (found) flags[t].rare = true; else flags[t].dead = true; } else if (!found) flags[t].clinched = true;
   }
   const out = {
-    season, n: N, hfa: HFA, sd: SD, est: r4(estSims / N), divName: C.divName, cfName: C.cfName, div, cf, rate: rate.map(r4), played, cur,
+    season, n: N, hfa: HFA, sd: SD, est: r4(estSims / N), divName: C.divName, cfName: C.cfName, div, cf, rate: rate.map(r4), played, cur, curDiv,
     rem: remG.map((g, i) => [rem[i][0], rem[i][1], day(g.date), r4(ph[i]), g.wk]),
     teams: ids.map((id, t) => Object.assign({}, teams[id], rec[t], { fpi: r4(rate[t]) })),
     stats: S.map((x, t) => {
