@@ -1,6 +1,6 @@
 # ChampCalc
 
-Every mathematically possible path to every FBS conference championship game, plus College Football Playoff odds. Live at https://champcalc.vercel.app.
+Every mathematically possible path to every FBS conference championship game, College Football Playoff odds, and NFL playoff seeding with the league's full tiebreakers. Live at https://champcalc.vercel.app.
 
 ## How it works
 
@@ -9,6 +9,8 @@ Every mathematically possible path to every FBS conference championship game, pl
 - Conferences with 22 or fewer conference games left are enumerated exactly. Larger ones are simulated until the field narrows.
 - The CFP tab simulates every remaining game and conference title game, ranks teams with a committee model refit to the latest CFP ranking, and fills the 12-team bracket under the 2026 rules.
 - `.github/workflows/rebuild.yml` pushes a timestamp commit on a schedule so Vercel rebuilds with fresh data.
+
+- `build/nfl.js` and `site/nfl.js` do the same for the NFL: every remaining game is simulated, then division winners, seeds 1 to 7 and wild cards are set with the NFL tiebreakers through strength of schedule.
 
 ## Local test
 

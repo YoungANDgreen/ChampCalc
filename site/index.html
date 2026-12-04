@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ChampCalc</title>
-<meta name="description" content="Every mathematically possible path to every FBS conference championship game, plus College Football Playoff odds.">
+<meta name="description" content="Every path to every FBS conference championship game, College Football Playoff odds, and NFL playoff seeding with full tiebreakers.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -242,6 +242,11 @@ details.more{background:rgba(0,0,0,.2);border-style:dashed;margin-top:10px;paddi
 details.more summary{font-size:15px;padding:9px 0}
 details.more p{margin:0 0 8px;font-size:13.5px;color:var(--muted)}
 details.more .must{margin:0 0 10px}
+.npick{padding-top:6px;grid-template-columns:repeat(8,minmax(0,1fr))}
+.npick .chip{--sz:34px;padding:7px 0 5px;min-width:0}
+.npick .chip span{font-size:11.5px;letter-spacing:.04em}
+.npick .chip small{font-size:10.5px}
+@media (max-width:760px){.npick{gap:4px}.npick .chip{--sz:30px}}
 </style>
 </head>
 <body>
@@ -251,6 +256,7 @@ details.more .must{margin:0 0 10px}
 <footer id="foot"></footer>
 </div>
 <script src="engine.js"></script>
+<script src="nfl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
