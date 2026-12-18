@@ -29,8 +29,16 @@ async function load(season) {
   return { teams, games, divs, fpi };
 }
 function mock() {
-  let a = 99; const rnd = rng32(a), teams = {}, games = [], divs = [], fpi = {}, cols = ['e31837', '002244', '008e97', 'fb4f14', '241773', 'ffb612', '004c54', '0b162a'];
-  for (let d = 0; d < 8; d++) { const ids = []; for (let k = 0; k < 4; k++) { const id = String(d * 4 + k + 1); ids.push(id); teams[id] = { id, ab: 'T' + id.padStart(2, '0'), loc: 'City ' + id, nick: 'Mocks', color: cols[(d + k) % 8], alt: cols[(d + k + 3) % 8], logo: 'x' }; fpi[id] = +(rnd() * 14 - 7).toFixed(2); } divs.push({ cf: d < 4 ? 'AFC' : 'NFC', name: (d < 4 ? 'AFC ' : 'NFC ') + ['East', 'North', 'South', 'West'][d % 4], ids }); }
+  const rnd = rng32(99), teams = {}, games = [], divs = [], fpi = {};
+  const L = [['BUF', 'Buffalo', 'Bills', '00338d', 'c60c30'], ['MIA', 'Miami', 'Dolphins', '008e97', 'fc4c02'], ['NE', 'New England', 'Patriots', '002244', 'c60c30'], ['NYJ', 'New York', 'Jets', '125740', 'ffffff'],
+    ['BAL', 'Baltimore', 'Ravens', '241773', '9e7c0c'], ['CIN', 'Cincinnati', 'Bengals', 'fb4f14', '000000'], ['CLE', 'Cleveland', 'Browns', '311d00', 'ff3c00'], ['PIT', 'Pittsburgh', 'Steelers', '000000', 'ffb612'],
+    ['HOU', 'Houston', 'Texans', '03202f', 'a71930'], ['IND', 'Indianapolis', 'Colts', '002c5f', 'a2aaad'], ['JAX', 'Jacksonville', 'Jaguars', '006778', 'd7a22a'], ['TEN', 'Tennessee', 'Titans', '0c2340', '4b92db'],
+    ['DEN', 'Denver', 'Broncos', 'fb4f14', '002244'], ['KC', 'Kansas City', 'Chiefs', 'e31837', 'ffb81c'], ['LV', 'Las Vegas', 'Raiders', '000000', 'a5acaf'], ['LAC', 'Los Angeles', 'Chargers', '0080c6', 'ffc20e'],
+    ['DAL', 'Dallas', 'Cowboys', '003594', '869397'], ['NYG', 'New York', 'Giants', '0b2265', 'a71930'], ['PHI', 'Philadelphia', 'Eagles', '004c54', 'a5acaf'], ['WSH', 'Washington', 'Commanders', '5a1414', 'ffb612'],
+    ['CHI', 'Chicago', 'Bears', '0b162a', 'c83803'], ['DET', 'Detroit', 'Lions', '0076b6', 'b0b7bc'], ['GB', 'Green Bay', 'Packers', '203731', 'ffb612'], ['MIN', 'Minnesota', 'Vikings', '4f2683', 'ffc62f'],
+    ['ATL', 'Atlanta', 'Falcons', 'a71930', '000000'], ['CAR', 'Carolina', 'Panthers', '0085ca', '101820'], ['NO', 'New Orleans', 'Saints', 'd3bc8d', '101820'], ['TB', 'Tampa Bay', 'Buccaneers', 'd50a0a', '34302b'],
+    ['ARI', 'Arizona', 'Cardinals', '97233f', 'ffb612'], ['LAR', 'Los Angeles', 'Rams', '003594', 'ffa300'], ['SF', 'San Francisco', '49ers', 'aa0000', 'b3995d'], ['SEA', 'Seattle', 'Seahawks', '002244', '69be28']];
+  for (let d = 0; d < 8; d++) { const ids = []; for (let k = 0; k < 4; k++) { const x = L[d * 4 + k], id = String(d * 4 + k + 1); ids.push(id); teams[id] = { id, ab: x[0], loc: x[1], nick: x[2], color: x[3], alt: x[4], logo: 'x' }; fpi[id] = +(rnd() * 14 - 7).toFixed(2); } divs.push({ cf: d < 4 ? 'AFC' : 'NFC', name: (d < 4 ? 'AFC ' : 'NFC ') + ['East', 'North', 'South', 'West'][d % 4], ids }); }
   const ids = Object.keys(teams);
   for (let wk = 1; wk <= 18; wk++) { const o = ids.slice().sort(() => rnd() - 0.5); for (let i = 0; i < 32; i += 2) { let h = o[i], aw = o[i + 1]; if (wk % 3 === 0) { const d = divs.find(x => x.ids.includes(h)); aw = d.ids[(d.ids.indexOf(h) + 1 + (wk % 2)) % 4]; if (games.some(g => g.wk === wk && (g.h === aw || g.a === aw || g.h === h || g.a === h))) continue; } const done = wk <= 13, hw = fpi[h] - fpi[aw] + 2 + (rnd() - 0.5) * 30 > 0; games.push({ date: `2026-${wk <= 4 ? '09' : wk <= 8 ? '10' : wk <= 12 ? '11' : wk <= 17 ? '12' : '01'}-${String(1 + (wk * 7) % 27).padStart(2, '0')}T18:00Z`, wk, h, a: aw, hs: done ? (hw ? 27 : 17) : 0, as: done ? (hw ? 17 : 27) : 0, done, neutral: false }); } }
   return { teams, games, divs, fpi };
