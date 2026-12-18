@@ -154,7 +154,7 @@ module.exports = async function (OUT, season, useMock) {
   const top = {}, seasonTop = {}, leagueTop = {};
   const push = (arr, item, cap) => { if (arr.length < cap || item.v > arr[arr.length - 1].v) { arr.push(item); arr.sort((a, b) => b.v - a.v); if (arr.length > cap) arr.pop(); } };
   const eat = (rows, yr) => { const tot = {};
-    for (const b of rows) { const fr = A(b.team); for (const st in HSTATS) { const v = b[st] || 0; if (v <= 0) continue; const item = { v, n: b.player_display_name, y: yr, w: b.week, o: A(b.opponent_team), t: fr }; push((top[fr + '|' + st] = top[fr + '|' + st] || []), item, 40); push((leagueTop[st] = leagueTop[st] || []), item, 60); const k = fr + '|' + st + '|' + b.player_id, x = tot[k] || (tot[k] = { v: 0, n: b.player_display_name, y: yr, t: fr, st, g: 0 }); x.v += v; x.g++; } }
+    for (const b of rows) { const fr = A(b.team); if (!fr) continue; for (const st in HSTATS) { const v = b[st] || 0; if (v <= 0) continue; const item = { v, n: b.player_display_name, y: yr, w: b.week, o: A(b.opponent_team), t: fr }; push((top[fr + '|' + st] = top[fr + '|' + st] || []), item, 40); push((leagueTop[st] = leagueTop[st] || []), item, 60); const k = fr + '|' + st + '|' + b.player_id, x = tot[k] || (tot[k] = { v: 0, n: b.player_display_name, y: yr, t: fr, st, g: 0 }); x.v += v; x.g++; } }
     for (const k in tot) { const x = tot[k]; x.v = Math.round(x.v * 10) / 10; push((seasonTop[x.t + '|' + x.st] = seasonTop[x.t + '|' + x.st] || []), x, 12); } };
   let histYears = 0; try { await history((rows, yr) => { eat(rows, yr); histYears++; }); } catch (e) { console.log('history incomplete:', e.message); }
   eat(box, season);
