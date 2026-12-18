@@ -261,8 +261,11 @@ if (require.main === module) (async () => {
   let nfl = null;
   try { nfl = await require('./nfl.js')(OUT, SEASON, !!process.env.MOCK); if (nfl.through) nfl.through = day(nfl.through); }
   catch (e) { console.log('NFL build skipped:', e.message); }
+  let verse = null;
+  try { verse = await require('./verse.js')(OUT, SEASON, !!process.env.MOCK); }
+  catch (e) { console.log('Verse build skipped:', e.message); }
   const lastDone = games.filter(g => g.done).map(g => g.date).sort().pop();
-  fs.writeFileSync(path.join(OUT, 'data', 'index.json'), JSON.stringify({ season: SEASON, built: new Date().toISOString(), through: lastDone ? day(lastDone) : null, confs: index, nfl, model: { hfa: HFA, sd: SD, exactMax: EXACT_MAX, mcN: MC_N, cfpN: CFP_N } }));
+  fs.writeFileSync(path.join(OUT, 'data', 'index.json'), JSON.stringify({ season: SEASON, built: new Date().toISOString(), through: lastDone ? day(lastDone) : null, confs: index, nfl, verse, model: { hfa: HFA, sd: SD, exactMax: EXACT_MAX, mcN: MC_N, cfpN: CFP_N } }));
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'site'))) fs.copyFileSync(path.join(__dirname, '..', 'site', f), path.join(OUT, f));
   console.log('built in', ((Date.now() - t0) / 1000).toFixed(1) + 's');
 })().catch(e => { console.error('BUILD FAILED', e); process.exit(1); });
