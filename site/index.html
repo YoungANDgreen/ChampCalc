@@ -45,7 +45,7 @@ button{font:inherit;color:inherit}
 .tabs.sub{padding-top:6px}
 .tabs.sub .tab{padding:6px 11px;font-size:13px}
 .divgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:12px}
-@media (max-width:760px){.divgrid{grid-template-columns:1fr}.tab{padding:7px 11px;font-size:13px}}
+@media (max-width:760px){.divgrid{grid-template-columns:minmax(0,1fr)}.tab{padding:7px 11px;font-size:13px}}
 .tab{flex:none;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font:600 14px/1 var(--display);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
 .tab:hover{border-color:var(--accent)}
 .tab[aria-pressed="true"]{background:var(--brand);color:var(--on-brand);border-color:var(--brand-hi)}
@@ -329,7 +329,7 @@ td.num,th{white-space:nowrap}
 .v-qbcard{position:relative;overflow:hidden;border-radius:10px;padding:16px;display:flex;gap:16px;align-items:flex-start;color:#fff;margin-top:12px;border:1px solid color-mix(in srgb,var(--vb) 60%,#fff 10%)}.v-qbcard h3{font-size:28px;text-transform:uppercase}.v-qbcard p{margin:6px 0 0;font-size:14.5px;color:rgba(255,255,255,.85)}
 .v-epa{width:100%;height:110px;display:block;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-top:12px}
 .v-plays p{margin:0 0 10px;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
-@media (max-width:760px){.v-grid,.v-run,.v-games,.v-quad{grid-template-columns:1fr}.v-prof{grid-template-columns:1fr}.v-qbcard{flex-direction:column}.v-hero .v-ghost{font-size:150px;top:-20px}}
+@media (max-width:760px){.v-grid,.v-run,.v-games,.v-quad,.v-prof{grid-template-columns:minmax(0,1fr)}.v-qbcard{flex-direction:column}.v-hero .v-ghost{font-size:150px;top:-20px}}
 </style>
 </head>
 <body>
