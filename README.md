@@ -1,6 +1,6 @@
 # ChampCalc
 
-Every mathematically possible path to every FBS conference championship game, College Football Playoff odds, and NFL playoff seeding with the league's full tiebreakers. Live at https://champcalc.vercel.app.
+NFL Verse (weekly storylines, EPA and WPA stats, team pages, record books, matchup previews and shareable graphics), NFL playoff seeding with the league's full tiebreakers, College Football Playoff odds, and every mathematically possible path to every FBS conference championship game. Live at https://champcalc.vercel.app.
 
 ## How it works
 
@@ -12,6 +12,16 @@ Every mathematically possible path to every FBS conference championship game, Co
 
 - `build/nfl.js` and `site/nfl.js` do the same for the NFL: every remaining game is simulated, then division winners, seeds 1 to 7 and wild cards are set with the NFL tiebreakers through strength of schedule.
 
+- `build/verse.js` builds the NFL Verse from [nflverse](https://github.com/nflverse/nflverse-data) release files: this season's play-by-play (EPA, WPA, win probability, success, CPOE) and weekly player stats, plus weekly player stats back to 1999 for the record books. It writes `verse.json` (team and player metrics, storylines, league records), `verse-weeks.json` (per-week building blocks so the browser can recompute any window of weeks), `verse-wk<N>.json` (game cards with win probability series) and `verse-<TEAM>.json` (game log, biggest plays, franchise records).
+  - Storylines are rule-based detectors, scored and ranked per week: the most a defense has allowed all season, league season highs, franchise history, a good quarterback held to his low, comebacks, the WPA leader, production with the game already decided, the biggest single play, streaks, best offensive and defensive days, four-week trends and one-score records. Several angles on one player-game are merged into one card.
+  - "Clutch" means the fourth quarter or overtime with the score within eight points. "Decided" means the team with the ball had a win probability above 95% or below 5%.
+  - If nflverse cannot be reached the build skips the Verse and the rest of the site still ships.
+- `site/verse.js` is the Verse front end, including the canvas graphics (4:5 and 16:9 PNG).
+
 ## Local test
 
-`MOCK=1 node build/build.js` builds with a fake offline fixture (`build/mock.js`), then serve `public/`.
+`MOCK=1 node build/build.js` builds with a fake offline fixture (`build/mock.js` and the mock generators inside `build/nfl.js` and `build/verse.js`), then serve `public/`.
+
+`node build/peek.js [week]` prints the Verse storylines and leaderboards from the last build as text.
+
+`node test/smoke.js` opens every section at phone width in headless Chromium and reports page errors, sideways overflow, broken images and whether graphics export. It needs `npm i --no-save playwright && npx playwright install chromium`.
