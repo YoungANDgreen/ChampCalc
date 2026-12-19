@@ -88,6 +88,7 @@ module.exports = async function (OUT, season, useMock) {
   const t0 = Date.now(); let plays, box, history;
   if (useMock) { const m = mockData(season); plays = m.plays; box = m.box; history = async each => { const by = {}; m.hist.forEach(r => (by[r.season] = by[r.season] || []).push(r)); Object.keys(by).forEach(y => each(by[y], +y)); }; }
   else ({ plays, box, history } = await loadReal(season));
+  if (!box.length) throw new Error('weekly player stats missing for ' + season);
   plays = plays.filter(p => p.season_type === 'REG' && p.game_id);
   if (plays.length < 500) throw new Error('play-by-play too small: ' + plays.length);
   plays.forEach(p => { p.home_team = A(p.home_team); p.away_team = A(p.away_team); p.posteam = p.posteam ? A(p.posteam) : null; p.defteam = p.defteam ? A(p.defteam) : null; });
@@ -159,6 +160,7 @@ module.exports = async function (OUT, season, useMock) {
     for (const k in tot) { const x = tot[k]; x.g = gp[x.t + '|' + k.split('|')[2]] || x.g; x.v = Math.round(x.v * 10) / 10; push((seasonTop[x.t + '|' + x.st] = seasonTop[x.t + '|' + x.st] || []), x, 12); } };
   let histYears = 0; try { await history((rows, yr) => { eat(rows, yr); histYears++; }); } catch (e) { console.log('history incomplete:', e.message); }
   eat(box, season);
+  const histOk = useMock || histYears === season - FIRST; if (!histOk) console.log('Verse: record books incomplete,', histYears, 'of', season - FIRST, 'past seasons loaded');
   const rankIn = (arr, v) => { let r = 1; for (const x of arr || []) if (x.v > v) r++; return r; };
 
   /* ---- storylines ---- */
@@ -195,7 +197,7 @@ module.exports = async function (OUT, season, useMock) {
         deck: all[1] ? `The previous high was ${all[1][st]} by ${all[1].player_display_name} in Week ${all[1].week}.` : '', bars: all.slice(0, 6).map(x => ({ l: `${x.player_display_name} (Wk ${x.week})`, v: x[st], hi: x === b })), barLabel: 'Most ' + label + ' in a game, ' + season });
     }
     // 3. franchise and league history
-    for (const st in HSTATS) for (const b of wkBox) {
+    if (histOk) for (const st in HSTATS) for (const b of wkBox) {
       const v = b[st] || 0; if (v < FLOOR[st]) continue;
       const [fg, ft] = tally(top[b.team + '|' + st], v), [lgG, lgT] = tally(leagueTop[st], v), frOk = fg + ft < 5, lgOk = lgG + lgT < 25; if (!frOk && !lgOk) continue;
       const list = (top[b.team + '|' + st] || []).slice(0, 5), nm = low(HSTATS[st]);
@@ -266,6 +268,9 @@ module.exports = async function (OUT, season, useMock) {
   { const by = {}; for (const s of stories) { if (!s.pid || s.season) continue; (by[s.pid + '|' + s.week] = by[s.pid + '|' + s.week] || []).push(s); }
     const drop = new Set(); for (const k in by) { const g = by[k].sort((a, b) => b.score - a.score); if (g.length < 2) continue; g[0].also = g.slice(1).map(x => x.headline); g[0].score += 4 * (g.length - 1); g.slice(1).forEach(x => drop.add(x)); }
     for (let i = stories.length - 1; i >= 0; i--) if (drop.has(stories[i])) stories.splice(i, 1); }
+  { const by = {}; for (const s of stories) { if (!s.gid || s.pid) continue; (by[s.gid] = by[s.gid] || []).push(s); }
+    const drop = new Set(); for (const k in by) { const g = by[k].sort((a, b) => b.score - a.score); if (g.length < 2) continue; g[0].also = (g[0].also || []).concat(g.slice(1).map(x => x.headline)); g[0].score += 4 * (g.length - 1); g.slice(1).forEach(x => drop.add(x)); }
+    for (let i = stories.length - 1; i >= 0; i--) if (drop.has(stories[i])) stories.splice(i, 1); }
   { // rank inside each week. A second story of the same angle is worth less than the first, so the top of the list has variety.
     const byWk = {}; stories.forEach(s => (byWk[s.week] = byWk[s.week] || []).push(s)); const keep = [];
     for (const wk of Object.keys(byWk).map(Number).sort((a, b) => b - a)) { const pool = byWk[wk].slice(), used = {}, out = [];
@@ -294,7 +299,7 @@ module.exports = async function (OUT, season, useMock) {
   for (const k in PG) { const x = PG[k]; if (!qset.has(x.id) || x.db < 1) continue; const b = boxKey[x.id + '|' + x.week] || {}, m = info(x.id), q = wkQ[x.id] || (wkQ[x.id] = { name: m.name, team: m.team, head: m.head, w: {} }); q.w[x.week] = [x.db + x.car, r3(x.dbEpa + x.rEpa), r3(x.dbWpa + x.rWpa), x.db, x.dbSuc, r3(x.cp), x.cpN, r3(x.cWpa), r3(x.gEpa), b.passing_yards || 0, b.passing_tds || 0, b.passing_interceptions || 0, b.completions || 0, b.attempts || 0, r3(x.pEpa), r3(x.gPos)]; }
   fs.writeFileSync(path.join(OUT, 'data', 'verse-weeks.json'), JSON.stringify({ weeks: doneWeeks, tf: TF, t: wkT, q: wkQ }));
   const lg = {}; for (const st in HSTATS) lg[st] = (leagueTop[st] || []).slice(0, 15);
-  fs.writeFileSync(path.join(OUT, 'data', 'verse.json'), JSON.stringify({ season, week: W, last, weeks: doneWeeks, since: FIRST, histYears, labels: HSTATS, teams: teams.map(t => Object.assign({ ab: t }, round(TM[t]), { rk: RK[t] })), qbs, rbs: rbs.sort((a, b) => b.yds - a.yds).slice(0, 60), wrs: wrs.sort((a, b) => b.yds - a.yds).slice(0, 90), stories: stories.map(s => { const x = Object.assign({}, s); delete x.wp; delete x.wpHome; return x; }), league: lg }));
+  fs.writeFileSync(path.join(OUT, 'data', 'verse.json'), JSON.stringify({ season, week: W, last, weeks: doneWeeks, games: G.length, since: FIRST, histYears, histOk, labels: HSTATS, teams: teams.map(t => Object.assign({ ab: t }, round(TM[t]), { rk: RK[t] })), qbs, rbs: rbs.sort((a, b) => b.yds - a.yds).slice(0, 60), wrs: wrs.sort((a, b) => b.yds - a.yds).slice(0, 90), stories: stories.map(s => { const x = Object.assign({}, s); delete x.wp; delete x.wpHome; return x; }), league: lg }));
   console.log('Verse: plays', plays.length, 'games', G.length, 'through week', W, 'qbs', qbs.length, 'stories', stories.length, 'history seasons', histYears, ((Date.now() - t0) / 1000).toFixed(1) + 's');
   console.log('Verse top stories:', stories.filter(s => s.week === W).slice(0, 5).map(s => '[' + s.type + ' ' + s.score + '] ' + s.headline).join(' || '));
   if (qbs.length) console.log('Verse QB WPA top:', qbs.slice().sort((a, b) => b.wpa - a.wpa).slice(0, 8).map(q => `${q.name} wpa ${q.wpa} (EPA #${q.epaRk})`).join(', '));

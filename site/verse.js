@@ -79,7 +79,7 @@
     const inWk = V.stories.filter(s => week === 0 || s.week === week), types = Array.from(new Set(inWk.map(s => s.type)));
     let st = inWk.filter(s => (!fTeam || s.teams.includes(fTeam)) && (!fType || s.type === fType)); if (week === 0) st = pickTop(st, 30, 0.9);
     const shown = showAll ? st : st.slice(0, 12), blocks = [0, 1, 2, 3].map(i => st.slice(i * 3, i * 3 + 3)).filter(x => x.length);
-    $('vbody').innerHTML = `<header class="top"><div class="eyebrow">NFL Verse · ${V.season} season · built from nflverse play-by-play</div>
+    $('vbody').innerHTML = `<header class="top"><div class="eyebrow">NFL Verse · ${V.season} season · ${V.games ? V.games + ' games of ' : ''}nflverse play-by-play</div>
       <h1>${week === 0 ? 'Season' : 'Week ' + week} <span>${week === 0 ? 'top storylines' : 'show prep'}</span></h1>
       <p class="lede">Every game and every player line${week === 0 ? ' this season' : ' from the week'}, checked against the rest of the season and against each franchise's history since ${V.since}. The engine ranks what it finds, so the top of this page is what to lead with.</p>
       <div class="v-filters"><label>Window <select id="vwk" class="v-sel"><option value="0" ${week === 0 ? 'selected' : ''}>Whole season</option>${V.weeks.slice().reverse().map(w => `<option value="${w}" ${w === week ? 'selected' : ''}>Week ${w}</option>`).join('')}</select></label>
@@ -233,7 +233,8 @@
 
   /* ---------- record book ---------- */
   function recTable(list, cols) { return list.length ? `<div class="tbl"><table style="min-width:340px"><tr><th>#</th>${cols.map(c => `<th class="${c[2] ? 'r' : ''}">${c[0]}</th>`).join('')}</tr>${list.map((x, i) => `<tr class="${x.y === V.season ? 'sel' : ''}"><td class="num">${i + 1}</td>${cols.map(c => `<td class="${c[2] ? 'r num' : ''}">${c[1](x)}</td>`).join('')}</tr>`).join('')}</table></div>` : '<div class="empty">Nothing recorded.</div>'; }
-  const statPick = () => `<div class="v-filters" style="margin-top:12px"><label>Stat <select id="vstat" class="v-sel">${Object.keys(V.labels).map(k => `<option value="${k}" ${k === statSel ? 'selected' : ''}>${V.labels[k]}</option>`).join('')}</select></label></div>`;
+  const histNote = () => V.histOk === false ? `<div class="empty" style="margin-top:12px">This build loaded ${V.histYears} of ${V.season - V.since} past seasons, so the record books below are incomplete until the next refresh.</div>` : '';
+  const statPick = () => histNote() + `<div class="v-filters" style="margin-top:12px"><label>Stat <select id="vstat" class="v-sel">${Object.keys(V.labels).map(k => `<option value="${k}" ${k === statSel ? 'selected' : ''}>${V.labels[k]}</option>`).join('')}</select></label></div>`;
   function records() {
     $('vbody').innerHTML = `<header class="top"><div class="eyebrow">NFL Verse · regular season, ${V.since} to ${V.season}</div><h1>League <span>record book</span></h1><p class="lede">The best single games by any player since ${V.since}, the first season nflverse covers. This season's entries are highlighted, and opponents appear under their current franchise abbreviation. Each team page has its own franchise book.</p>${statPick()}</header>
       <section style="margin-top:16px">${recTable(V.league[statSel] || [], [['Player', x => esc(x.n)], ['Team', x => T(x.t).ab], ['Game', x => `${x.y} Wk ${x.w} vs ${T(x.o).ab}`], [V.labels[statSel], x => x.v, 1]])}</section>`;
