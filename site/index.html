@@ -296,7 +296,7 @@ td.num,th{white-space:nowrap}
 .v-games{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
 .v-game{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
 .v-game .v-wp{height:90px;margin-top:8px}.v-game .v-wpl{color:var(--muted)}
-.v-score{display:grid;gap:6px}.v-score span{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-weight:600}.v-score .logo{--sz:28px}.v-score i{font:700 26px/1 var(--display);font-style:normal}
+.v-score{display:grid;gap:6px}.v-score>span{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-weight:600}.v-score .logo{--sz:28px}.v-score>span>i{font:700 26px/1 var(--display);font-style:normal}
 .v-qbs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:13px;color:var(--muted)}.v-qb b{color:var(--cream)}
 .v-tbl th{cursor:pointer;user-select:none}.v-tbl small{color:var(--muted);font-weight:400}
 .v-tbl .tm{display:flex;gap:8px;align-items:center;font-weight:600;white-space:nowrap}
@@ -317,7 +317,7 @@ td.num,th{white-space:nowrap}
 .v-gfxbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.v-gfxbar .btn{color:#fff;border-color:rgba(255,255,255,.4)}
 .v-gfxim{display:flex;justify-content:center}.v-gfxim img{display:block;max-width:100%;max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px);border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .v-chart{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:12px;overflow-x:auto}
-.v-chart svg{width:100%;min-width:560px;height:auto;display:block}.v-chart .ax{fill:var(--muted);font:11px var(--body)}.v-chart .lb{fill:var(--cream);font:600 11px var(--body)}
+.v-chart svg{width:100%;height:auto;display:block}.v-chart .lb{pointer-events:none}.v-chart .ax{fill:var(--muted);font:11px var(--body)}.v-chart .lb{fill:var(--cream);font:600 11px var(--body)}
 .v-quad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .v-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}.v-list li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:14px;cursor:pointer}.v-list li:hover{border-color:var(--accent)}.v-list small{color:var(--muted)}.v-list i{font-style:normal;color:var(--accent);font-weight:600}
 .v-hero{position:relative;overflow:hidden;border-radius:12px;padding:20px;margin-top:14px;color:#fff}
