@@ -16,7 +16,13 @@ NFL Verse (weekly storylines, EPA and WPA stats, team pages, record books, match
   - Storylines are rule-based detectors, scored and ranked per week: the most a defense has allowed all season, league season highs, franchise history, a good quarterback held to his low, comebacks, the WPA leader, production with the game already decided, the biggest single play, streaks, best offensive and defensive days, four-week trends and one-score records. Several angles on one player-game are merged into one card.
   - "Clutch" means the fourth quarter or overtime with the score within eight points. "Decided" means the team with the ball had a win probability above 95% or below 5%.
   - If nflverse cannot be reached the build skips the Verse and the rest of the site still ships.
-- `site/verse.js` is the Verse front end, including the canvas graphics (4:5 and 16:9 PNG).
+- **Brady Reps** (`build/brady.js`, `build/brady-history.js`, `build/history/`). A Brady Rep is a live quarterback snap where succeeding instead of failing has at least doubled the offense's odds of winning.
+  - *Live*: both teams hold at least a 5% win probability before the snap.
+  - *Stakes*: for each situation (win probability, clock, down, distance, field position: 10,800 cells) the table holds exp(mean log-odds change after a success minus mean log-odds change after a failure), from every quarterback play since 1999, shrunk toward coarser cells where a cell is thin. Success is EPA above zero. 2x is the 95th percentile of live snaps.
+  - *Grade*: reps won against the share won from the same cells, scaled by each season's league-wide rate so eras are comparable.
+  - `node build/brady-history.js` rebuilds `build/history/leverage.json` (the table) and `build/history/brady.json` (quarterback seasons, best games, and the audit shown on the site) from completed seasons. `EXPLORE=1` prints the evidence behind the cutoff instead of writing. The `Brady Reps history` workflow runs it when the method changes and each July.
+  - The site build grades the current season against the committed table, so history does not move during a season.
+- `site/verse.js` is the Verse front end, including the canvas graphics (4:5, 16:9, 1:1 and 9:16 PNG) and the story text in four formats.
 
 ## Local test
 

@@ -261,8 +261,9 @@ if (require.main === module) (async () => {
   let nfl = null;
   try { nfl = await require('./nfl.js')(OUT, SEASON, !!process.env.MOCK); if (nfl.through) nfl.through = day(nfl.through); }
   catch (e) { console.log('NFL build skipped:', e.message); }
+  // MOCK=1 VERSE_REAL=1 builds with fake college and playoff data but real nflverse data
   let verse = null;
-  try { verse = await require('./verse.js')(OUT, SEASON, !!process.env.MOCK); }
+  try { verse = await require('./verse.js')(OUT, SEASON, !!process.env.MOCK && !process.env.VERSE_REAL); }
   catch (e) { console.log('Verse build skipped:', e.message); }
   const lastDone = games.filter(g => g.done).map(g => g.date).sort().pop();
   fs.writeFileSync(path.join(OUT, 'data', 'index.json'), JSON.stringify({ season: SEASON, built: new Date().toISOString(), through: lastDone ? day(lastDone) : null, confs: index, nfl, verse, model: { hfa: HFA, sd: SD, exactMax: EXACT_MAX, mcN: MC_N, cfpN: CFP_N } }));

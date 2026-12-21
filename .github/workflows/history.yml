@@ -1,0 +1,30 @@
+name: Brady Reps history
+# Re-estimates the Brady Reps leverage table and the all-time record from every completed season of nflverse
+# play-by-play, and commits the two files in build/history if they changed.
+# Runs when the method changes, on demand, and each July once the finished season counts as history.
+on:
+  push:
+    branches: [main]
+    paths: ["build/brady.js", "build/brady-history.js"]
+  schedule:
+    - cron: "37 5 3 7 *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: brady-history
+  cancel-in-progress: false
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --max-old-space-size=6000 build/brady-history.js
+      - run: |
+          git config user.name "champcalc-bot"
+          git config user.email "champcalc-bot@users.noreply.github.com"
+          git add build/history
+          if git diff --cached --quiet; then echo "history unchanged"; else git commit -m "Regenerate Brady Reps history" && git pull --rebase && git push; fi
