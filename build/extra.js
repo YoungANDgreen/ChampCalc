@@ -119,7 +119,7 @@ function stories(c) {
   const mv = qbs.filter(q => q.adj).sort((a, b) => a.adj[5] - b.adj[5]);
   if (mv.length > 8 && c.ADJ) { const q = mv[0], e = mv[mv.length - 1], f = v => (v > 0 ? '+' : '') + v.toFixed(3), lg = c.ADJ.lg;
     if (q.adj[1] <= -0.02) S(W, 'adjust', 55 + Math.min(10, -200 * q.adj[1]), { season: 1, teams: [q.team], pid: q.id, player: q.name, head: q.head, big: f(q.adj[1]), bigLabel: 'EPA per dropback his opponents allow everyone else, against the league',
-      headline: `No quarterback has faced tougher pass defenses than ${q.name}.`,
+      headline: `No quarterback has faced tougher pass defenses than ${q.name}${/\.$/.test(q.name) ? '' : '.'}`,
       deck: `His opponents have held every other quarterback to ${f(lg + q.adj[1])} EPA per dropback; the league average is ${f(lg)}. Adjust for that and he goes from ${ord(q.adj[3])} to ${ord(q.adj[4])} of ${mv.length} (${f(q.adj[0])} raw, ${f(q.adj[2])} adjusted). The softest slate belongs to ${e.name}, ${ord(e.adj[3])} raw and ${ord(e.adj[4])} adjusted.`,
       barLabel: 'Defenses faced: EPA per dropback allowed to everyone else, against the league', bars: mv.slice(0, 3).concat(mv.slice(-3)).map(x => ({ l: x.name, v: x.adj[1], show: f(x.adj[1]), hi: x === q })) }); }
 }
