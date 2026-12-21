@@ -1,0 +1,12 @@
+# Fourth-quarter comebacks and game-winning drives before 1999, keyed by hand from a record you are free to use.
+# One line per game that had one:   season,team,date,fqc,gwd,down10
+#   season  the NFL season (a January playoff game belongs to the season before)
+#   team    the site's code for the quarterback's team today (DEN, SF, LV for the Raiders, LAR for the Rams, IND for the Colts, TEN for the Oilers, ARI for the Cardinals)
+#   date    the game date, YYYY-MM-DD
+#   fqc     1 if the offense scored in the 4th quarter or overtime while down 1 to 8 to tie or take the lead, and the team won or tied
+#   gwd     1 if an offensive score in the 4th quarter or overtime put the winner ahead for the last time
+#   down10  1 if the team won after trailing by 10 or more
+# A line with the date left empty (for example 1983,DEN,,,,) says every game of that team-season has been checked,
+# so its games not listed here count as zero. Until that line is there, the season stays "not tracked" on the QB cards.
+# Credit goes to the quarterback who started the game. After editing, run: node build/careers-history.js
+season,team,date,fqc,gwd,down10

@@ -5,7 +5,7 @@ name: Brady Reps history
 on:
   push:
     branches: [main]
-    paths: ["build/brady.js", "build/brady-history.js", "build/careers.js", "build/careers-history.js"]
+    paths: ["build/brady.js", "build/brady-history.js", "build/careers.js", "build/careers-history.js", "build/elo.js", "build/history/comebacks-pre1999.csv"]
   schedule:
     - cron: "37 5 3 7 *"
   workflow_dispatch:
