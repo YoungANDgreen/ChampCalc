@@ -16,7 +16,7 @@
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th'][n % 10]);
   const sg = (v, d) => v === null || v === undefined ? '–' : (v > 0 ? '+' : '') + v.toFixed(d === undefined ? 3 : d);
   const pct = v => v === null || v === undefined ? '–' : (100 * v).toFixed(1) + '%';
-  const TYPE = { allowed: 'Season high allowed', leaguehigh: 'League season high', history: 'Franchise history', held: 'Shut down', comeback: 'Comeback', game: 'Game of the week', wpa: 'WPA leader', empty: 'Empty production', clutch: 'Clutch', play: 'Play of the week', streak: 'Streak', offense: 'Offense', defense: 'Defense', trend: 'Trending', close: 'One-score games', matchup: 'Matchup', brady: 'Brady Reps' };
+  const TYPE = { allowed: 'Season high allowed', leaguehigh: 'League season high', history: 'Franchise history', held: 'Shut down', comeback: 'Comeback', game: 'Game of the week', wpa: 'WPA leader', empty: 'Empty production', clutch: 'Clutch', play: 'Play of the week', streak: 'Streak', offense: 'Offense', defense: 'Defense', trend: 'Trending', close: 'One-score games', matchup: 'Matchup', brady: 'Brady Reps', cards: 'QB card' };
   const rankColor = (r, a) => { const t = (r - 1) / 31, g = [86, 194, 131], m = [60, 56, 56], b = [240, 100, 100], mix = (x, c, k) => x.map((v, i) => Math.round(v + (c[i] - v) * k)), c = t < 0.5 ? mix(g, m, t * 2) : mix(m, b, (t - 0.5) * 2); return `rgba(${c[0]},${c[1]},${c[2]},${a || (0.2 + 0.5 * Math.abs(t - 0.5) * 2)})`; };
   const head = (url, sz) => url ? `<img class="v-head" src="${esc(url)}" alt="" loading="lazy" style="width:${sz}px;height:${sz}px" onerror="this.remove()">` : '';
   const motif = ab => (ab.charCodeAt(0) * 7 + ab.charCodeAt(ab.length - 1) * 3 + ab.length) % 5;
@@ -29,17 +29,17 @@
     if (V.last === undefined) V.last = V.week;
     if (week === null) week = V.week;
     if (wFrom === null) { wFrom = V.weeks[0]; wTo = V.last; }
-    if (arg && V.teams.some(t => t.ab === arg.toUpperCase())) sub = arg.toUpperCase(); else if (arg && VIEWS[arg]) sub = arg; else sub = 'prep';
+    if (arg && V.teams.some(t => t.ab === arg.toUpperCase())) sub = arg.toUpperCase(); else if (arg && /^qb[A-Za-z0-9]+$/.test(arg)) { sub = 'cards'; cSel = arg.slice(2); } else if (arg && VIEWS[arg]) sub = arg; else sub = 'prep';
     draw();
   }
   function nav() {
     const b = (k, l) => `<button class="tab" data-v="${k}" aria-pressed="${sub === k}">${l}</button>`;
-    return `<nav class="tabs sub" id="vnav">${b('prep', 'Show prep')}${V.brady ? b('brady', 'Brady Reps') : ''}${b('matchups', 'Matchups')}${b('teams', 'Team stats')}${b('players', 'Players')}${b('wpa', 'WPA vs EPA')}${b('records', 'Record book')}
+    return `<nav class="tabs sub" id="vnav">${b('prep', 'Show prep')}${V.brady ? b('brady', 'Brady Reps') : ''}${b('cards', 'QB cards')}${b('matchups', 'Matchups')}${b('teams', 'Team stats')}${b('players', 'Players')}${b('wpa', 'WPA vs EPA')}${b('records', 'Record book')}
       <select id="vteam" class="v-sel" aria-label="Open a team page"><option value="">Team pages…</option>${V.teams.map(t => `<option value="${t.ab}" ${sub === t.ab ? 'selected' : ''}>${esc(T(t.ab).loc + ' ' + T(t.ab).nick)}</option>`).join('')}</select></nav>`;
   }
   function draw() {
     const isTeam = V.teams.some(t => t.ab === sub);
-    CC.setHash('verse' + (sub === 'prep' ? '' : '-' + sub));
+    CC.setHash('verse' + (sub === 'prep' ? '' : '-' + (sub === 'cards' && cSel ? 'qb' + cSel : sub)));
     if (!isTeam) { CC.theme({ brand: '#1d2b4f', hi: '#6f93e8', accent: '#f2c14e', on: '#ffffff' }); document.title = 'NFL Verse · ChampCalc'; }
     CC.view.innerHTML = nav() + '<div id="vbody"></div>';
     $('vnav').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) { sub = b.dataset.v; draw(); } });
@@ -334,7 +334,7 @@
       const qb = d.qbs.slice().sort((a, b) => b.db - a.db)[0];
       $('vteamx').innerHTML = `${qb ? `<section><h2>Quarterback</h2><div class="v-qbcard pt${motif(ab)}" style="${grad(ab)}">${head(qb.head, 110)}<div><h3>${esc(qb.name)}</h3><p class="num">${qb.cmp}-${qb.att}, ${qb.yds} yards, ${qb.td} TD, ${qb.int} INT${qb.ry ? ` · ${qb.ry} rushing yards` : ''}</p>
         <div class="v-kpis"><div><b class="num">#${qb.epaRk}</b><span>EPA per play (${sg(qb.epa)})</span></div><div><b class="num">#${qb.wpaRk}</b><span>WPA (${sg(qb.wpa, 2)} wins)</span></div><div><b class="num">#${qb.clutchRk}</b><span>clutch WPA (${sg(qb.clutchWpa, 2)})</span></div><div><b class="num">${qb.cpoe === null ? '–' : sg(qb.cpoe, 1)}</b><span>CPOE</span></div>${qb.br ? `<div><b class="num">${qb.br[1]}/${qb.br[0]}</b><span>Brady Reps won (${net(qb.br[1] - qb.br[2])} vs expected)</span></div>` : ''}</div>
-        <p>${qb.wpaRk < qb.epaRk ? `WPA ranks him ${qb.epaRk - qb.wpaRk} spot${qb.epaRk - qb.wpaRk === 1 ? '' : 's'} higher than EPA does, so more of his value has come when games were in the balance.` : qb.wpaRk > qb.epaRk ? `EPA ranks him ${qb.wpaRk - qb.epaRk} spot${qb.wpaRk - qb.epaRk === 1 ? '' : 's'} higher than WPA does, so more of his production has come when it mattered less.` : 'EPA and WPA rank him the same.'} Ranks are among ${V.qbs.length} qualified quarterbacks.</p></div></div></section>` : ''}
+        <p>${qb.wpaRk < qb.epaRk ? `WPA ranks him ${qb.epaRk - qb.wpaRk} spot${qb.epaRk - qb.wpaRk === 1 ? '' : 's'} higher than EPA does, so more of his value has come when games were in the balance.` : qb.wpaRk > qb.epaRk ? `EPA ranks him ${qb.wpaRk - qb.epaRk} spot${qb.wpaRk - qb.epaRk === 1 ? '' : 's'} higher than WPA does, so more of his production has come when it mattered less.` : 'EPA and WPA rank him the same.'} Ranks are among ${V.qbs.length} qualified quarterbacks.</p><p><button class="btn" id="vqbcard">Career card and closest matches</button></p></div></div></section>` : ''}
         ${d.reps && d.reps.length ? `<section><h2>Brady Rep log <small>${d.reps.filter(r => r.ok).length} of ${d.reps.length} won · live snaps worth 2× the odds or more, newest first</small></h2><div class="v-plays">${d.reps.slice(-6).reverse().map(repLine).join('')}</div>${d.reps.length > 6 ? `<details class="more"><summary>All ${d.reps.length} reps</summary>${d.reps.slice(0, -6).reverse().map(repLine).join('')}</details>` : ''}</section>` : ''}
         <section><h2>Game log <small>Bars show offensive EPA per play, green for wins</small></h2>${chart}
         <div class="tbl" style="margin-top:10px"><table><tr><th>Wk</th><th>Opp</th><th>Result</th><th class="r">Off EPA</th><th class="r">Def EPA</th><th class="r">Success</th><th class="r">Yards</th><th>QB</th><th class="r">QB WPA</th></tr>${d.log.map(g => `<tr><td class="num">${g.w}</td><td>${g.home ? 'vs' : 'at'} ${T(g.opp).ab}</td><td class="num" style="color:var(--${g.pf > g.pa ? 'ok' : g.pf < g.pa ? 'bad' : 'muted'})">${g.pf > g.pa ? 'W' : g.pf < g.pa ? 'L' : 'T'} ${g.pf}-${g.pa}</td><td class="r num">${sg(g.oEpa)}</td><td class="r num">${sg(g.dEpa)}</td><td class="r num">${pct(g.oSuc)}</td><td class="r num">${g.yds}</td><td>${esc(g.qb)}</td><td class="r num">${sg(g.qbWpa, 2)}</td></tr>`).join('')}</table></div></section>
@@ -342,8 +342,132 @@
         <section id="vbook"><h2>${esc(t.loc)} record book <small>Regular season since ${V.since}. This season highlighted</small></h2>${statPick()}
         <div class="v-quad" style="margin-top:12px"><div><h4>Best single games</h4>${recTable(d.rec[statSel] || [], [['Player', x => esc(x.n)], ['Game', x => `${x.y} Wk ${x.w} vs ${T(x.o).ab}`], [V.labels[statSel], x => x.v, 1]])}</div>
         <div><h4>Best seasons</h4>${recTable(d.srec[statSel] || [], [['Player', x => esc(x.n)], ['Season', x => x.y + (x.y === V.season ? ' (so far)' : '')], ['G', x => x.g, 1], [V.labels[statSel], x => x.v, 1]])}</div></div></section>`;
+      if ($('vqbcard')) $('vqbcard').onclick = () => { cName = qb.name; sub = 'cards'; draw(); window.scrollTo(0, 0); };
       const sp = $('vstat'); if (sp) sp.onchange = e => { statSel = e.target.value; const y = window.scrollY; team(); CC.load('verse-' + ab).then(() => window.scrollTo(0, y)); };
     }).catch(() => { if ($('vteamx')) $('vteamx').innerHTML = '<div class="empty">Team detail is not available.</div>'; });
+  }
+
+  /* ---------- QB cards: a quarterback's first starts, measured by winning ---------- */
+  let CQ = null, cSel = '', cN = 0, cMode = '', cSort = { k: 'pct', d: 1 }, cName = '', cAll = false;
+  const CHIPS = [32, 48, 64, 80, 96, 128, 160, 200, 250];
+  const cnt = (s, ch, n) => { let c = 0; for (let i = 0; i < n; i++) if (s[i] === ch) c++; return c; };
+  const span = (q, n) => { let left = n, y1 = q.s[0][0]; for (const [y, k] of q.s) { y1 = y; left -= k; if (left <= 0) break; } const y0 = q.s[0][0]; return y0 === y1 ? String(y0) : y0 + '–' + String(y1).slice(2); };
+  const qteam = q => q.tm[0] || q.now || '';      // the team he started most for
+  const rec = x => `${x.w}-${x.l}${x.t ? '-' + x.t : ''}`, p3 = v => v >= 1 ? '1.000' : v.toFixed(3).slice(1);
+  // one quarterback through his first n regular-season starts
+  function cline(q, n) {
+    const o = { q, n, w: cnt(q.r, 'W', n), l: cnt(q.r, 'L', n), t: cnt(q.r, 'T', n), ow: 0, ol: 0, os: 0, pf: 0, pa: 0 };
+    for (let i = 0; i < n; i++) { if (q.o[i] === '1') { o.os++; if (q.r[i] === 'W') o.ow++; else if (q.r[i] === 'L') o.ol++; } o.pf += q.pf.charCodeAt(i) - 48; o.pa += q.pa.charCodeAt(i) - 48; }
+    o.pct = (o.w + o.t / 2) / n; o.known = q.f.slice(0, n).indexOf('-') < 0;
+    o.f = o.known ? cnt(q.f, '1', n) : null; o.g = o.known ? cnt(q.g, '1', n) : null; o.c = o.known ? cnt(q.c, '1', n) : null;
+    o.mar = (o.pf - o.pa) / n; o.osp = o.ow + o.ol ? o.ow / (o.ow + o.ol) : 0.5; o.oss = o.os / n;
+    return o;
+  }
+  // what makes two starts to a career alike: results only before play-by-play, results plus comebacks after it
+  const FEAT = { rec: [x => x.pct, x => x.mar, x => x.osp, x => x.oss], full: [x => x.pct, x => x.mar, x => x.osp, x => x.oss, x => x.f / x.n, x => x.g / x.n, x => x.c / x.n] };
+  const cpool = (n, mode) => CQ.qbs.filter(q => q.r.length >= Math.max(n, CQ.min)).map(q => cline(q, n)).filter(x => mode === 'rec' || x.known);
+  function comps(me, pool, mode) {
+    const F = FEAT[mode], st = F.map(f => { const v = pool.map(f), m = v.reduce((a, b) => a + b, 0) / v.length, s = Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / v.length) || 1; return [m, s]; });
+    const z = x => F.map((f, i) => (f(x) - st[i][0]) / st[i][1]), zm = z(me);
+    return pool.filter(x => x.q !== me.q).map(x => { const zx = z(x), d = Math.sqrt(zx.reduce((a, v, i) => a + (v - zm[i]) * (v - zm[i]), 0) / F.length); return { x, d, m: Math.round(100 * Math.exp(-0.8 * d)) }; }).sort((a, b) => a.d - b.d);
+  }
+  function cardStory(a, b, m, mode, rk) {
+    const n = a.n, full = mode === 'full' && a.known && (!b || b.known), k = x => `${x.q.n}: ${rec(x)}, ${x.ow}-${x.ol} in one-score games${x.known ? `, ${x.f} fourth-quarter comebacks, ${x.g} game-winning drives` : ''}`;
+    const s = { type: 'cards', season: true, teams: [qteam(a.q)].concat(b ? [qteam(b.q)] : []), fname: `champcalc-qb-card-${a.q.k}${b ? '-' + b.q.k : ''}-${n}`,
+      big: b ? String(m) : rec(a), bigLabel: b ? 'match score out of 100' : `through ${n} starts`,
+      headline: b ? `${a.q.n} and ${b.q.n} through ${n} starts: ${rec(a)} and ${rec(b)}.` : `${a.q.n} through ${n} starts: ${rec(a)}.`,
+      deck: (b ? `${k(a)}. ${k(b)}.` : `${k(a)}.`) + (full ? '' : ` Comebacks and game-winning drives are not tracked before ${CQ.pbpFrom}.`),
+      barLabel: `First ${n} starts`, bars: (b ? [a, b] : [a]).map(x => ({ l: x.q.n, v: x.pct, show: rec(x) })), also: [],
+      src: `Source: starts since ${CQ.from} from FiveThirtyEight's NFL Elo data and nfelo, play-by-play from nflverse, via ChampCalc.` };
+    s.draw = fmt => drawCard(a, b, m, fmt, rk);
+    return s;
+  }
+  function cards() {
+    const vb = $('vbody');
+    if (!CQ) { vb.innerHTML = '<p class="loading">Loading quarterback careers…</p>'; CC.load('careers').then(j => { CQ = j; CQ.by = {}; j.qbs.forEach(q => { CQ.by[q.k] = q; }); if (sub === 'cards') draw(); }).catch(() => { if (sub === 'cards' && $('vbody')) $('vbody').innerHTML = '<div class="empty">Quarterback cards are not available right now.</div>'; }); return; }
+    if (cName) { const f = CQ.qbs.find(q => q.n === cName); cName = ''; if (f && f.k !== cSel) { cSel = f.k; cN = 0; return draw(); } }
+    if (cSel && !CQ.by[cSel]) { cSel = ''; return draw(); }
+    const q = cSel ? CQ.by[cSel] : null, total = q ? q.r.length : 0, ok = !!q && total >= CQ.min, size = c => CQ.qbs.filter(x => x.r.length >= c).length;
+    const opts = q ? CHIPS.filter(c => c < total).concat(total) : CHIPS.slice(0, 6);
+    const n = opts.includes(cN) ? cN : !q ? 48 : ok ? (opts.slice().reverse().find(c => size(c) >= 12) || opts[0]) : total;
+    const me = q ? cline(q, n) : null, canFull = !q || me.known, mode = canFull && cMode !== 'rec' ? 'full' : 'rec';
+    const pool = cpool(n, mode), rk = f => 1 + pool.filter(x => f(x) > f(me)).length;
+    const lists = !ok ? [] : (me.known ? [['full', `Since ${CQ.pbpFrom}, with comebacks and game-winning drives`]] : []).concat([['rec', `Since ${CQ.from}, on results alone`]]).map(([md, title]) => { const pl = md === mode ? pool : cpool(n, md); return { md, title, size: pl.length, list: comps(me, pl, md).slice(0, 4) }; });
+    const chip = (v, l, on, attr) => `<button class="tab" ${attr}="${v}" aria-pressed="${on}">${l}</button>`, kp = (big, lab) => `<div><b class="num">${big}</b><span>${lab}</span></div>`;
+    const of = (f, need) => ok && (!need || mode === 'full') ? ` · ${ord(rk(f))} of ${pool.length}` : '';
+    const wins = `<nav class="tabs sub" id="cwin" aria-label="How many starts to count">${opts.map(c => chip(c, q && c === total ? `All ${c}` : `First ${c}`, c === n, 'data-n')).join('')}</nav>`;
+    const modes = `<nav class="tabs sub" aria-label="Which quarterbacks to compare">${canFull ? chip('full', `Since ${CQ.pbpFrom}, with comebacks`, mode === 'full', 'data-m') : ''}${chip('rec', `Since ${CQ.from}, results only`, mode === 'rec', 'data-m')}</nav>`;
+    let prof = '';
+    if (q) {
+      const ab = q.now || qteam(q), po = q.p ? `${cnt(q.p, 'W', q.p.length)}-${cnt(q.p, 'L', q.p.length)}` : '';
+      EXTRA['card-solo'] = cardStory(me, null, 0, mode, ok ? { n: pool.length, since: mode === 'full' ? CQ.pbpFrom : CQ.from, pct: rk(x => x.pct), f: mode === 'full' ? rk(x => x.f) : 0, g: mode === 'full' ? rk(x => x.g) : 0, c: mode === 'full' ? rk(x => x.c) : 0 } : null);
+      prof = `<section><div class="v-qbcard pt${motif(ab || 'X')}" style="${grad(ab)}">${head(q.h, 110)}<div><h3>${esc(q.n)}</h3><p class="num">First ${n} starts${n < total ? ` of ${total}` : ''} · ${span(q, n)} · ${q.tm.map(a => T(a).ab).join(', ')}</p>
+        <div class="v-kpis">${kp(rec(me), 'record' + of(x => x.pct))}${kp(p3(me.pct), 'win pct')}${kp(me.ow + '-' + me.ol, 'one-score games')}${me.known ? kp(me.f, '4th-quarter comebacks' + of(x => x.f, 1)) + kp(me.g, 'game-winning drives' + of(x => x.g, 1)) + kp(me.c, 'wins from 10+ down') : ''}${po ? kp(po, 'playoffs, career') : ''}${q.sb[0] + q.sb[1] ? kp(q.sb[0] + '-' + q.sb[1], 'Super Bowls') : ''}</div>
+        ${me.known ? '' : `<p>Comebacks and game-winning drives come from play-by-play, which starts in ${CQ.pbpFrom}. For starts before that only the results are known.</p>`}
+        <div class="v-act" style="margin-top:12px"><button class="btn" data-save="card-solo">Make his card</button></div></div></div>${wins}</section>`;
+    }
+    const last = q ? q.n.split(' ').slice(-1)[0] : '';
+    const compRow = (c, md) => { const x = c.x, ab = qteam(x.q), id = 'card-' + md + x.q.k; EXTRA[id] = cardStory(me, x, c.m, md);
+      return `<div class="v-comp" style="${grad(ab)}">${head(x.q.h, 54)}<div class="v-ct"><b data-qb="${x.q.k}" role="link" tabindex="0">${esc(x.q.n)}</b><span class="num">${rec(x)} · one-score ${x.ow}-${x.ol}${md === 'full' ? ` · 4QC ${x.f} · GWD ${x.g}` : ''}</span><small>${span(x.q, n)} · ${esc(T(ab).ab)}</small></div><div class="v-match"><b class="num">${c.m}</b><span>match</span></div><div class="v-act"><button class="btn" data-save="${id}">Card with ${esc(last)}</button></div></div>`; };
+    const cols = [['pct', 'W-L', x => x.pct, x => rec(x)], ['os', '1-score', x => x.osp + x.ow / 1e4, x => x.ow + '-' + x.ol]].concat(mode === 'full' ? [['f', '4QC', x => x.f, x => x.f], ['g', 'GWD', x => x.g, x => x.g], ['c', '10+ down', x => x.c, x => x.c]] : [['mar', 'Margin', x => x.mar, x => sg(x.mar, 1)]]);
+    const sc = cols.find(c => c[0] === cSort.k) || cols[0], rows = pool.slice().sort((a, b) => cSort.d * (sc[2](b) - sc[2](a)) || b.pct - a.pct), shown = cAll ? rows : rows.slice(0, 25);
+    const board = `<div class="tbl"><table class="v-tbl"><tr><th>#</th><th>Quarterback</th>${cols.map(c => `<th class="r" data-ck="${c[0]}" tabindex="0" title="${c[0] === 'c' ? 'Wins after trailing by 10 or more' : c[0] === 'mar' ? 'Average margin of the team\'s games' : ''}">${c[1]}${c[0] === sc[0] ? (cSort.d > 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr>${shown.map((x, i) => `<tr class="row" data-qb="${x.q.k}"${q && x.q === q ? ' style="outline:2px solid var(--accent);outline-offset:-2px"' : ''}><td class="num">${i + 1}</td><td><span class="tm">${head(x.q.h, 28)}<span>${esc(x.q.n)} <small>${span(x.q, n)}</small></span></span></td>${cols.map(c => `<td class="r num">${c[3](x)}</td>`).join('')}</tr>`).join('')}</table></div>${rows.length > 25 ? `<p style="margin-top:10px"><button class="btn" id="call">${cAll ? 'Show top 25' : `Show all ${rows.length}`}</button></p>` : ''}`;
+    const starters = CQ.qbs.filter(x => x.now).sort((a, b) => T(a.now).loc.localeCompare(T(b.now).loc) || b.r.length - a.r.length);
+    vb.innerHTML = `<header class="top"><div class="eyebrow">NFL Verse · every start since ${CQ.from}</div><h1>QB <span>cards</span></h1><p class="lede">A quarterback's first starts, measured by winning: record, one-score games, fourth-quarter comebacks and game-winning drives. Pick one to see who matched him at the same stage of a career, then make a card of the pair.</p>
+      <div class="v-find"><input id="cfind" type="search" placeholder="Find a quarterback" aria-label="Find a quarterback" autocomplete="off"><select id="cnow" class="v-sel" aria-label="This season's starters"><option value="">This season's starters…</option>${starters.map(x => `<option value="${x.k}" ${x.k === cSel ? 'selected' : ''}>${esc(T(x.now).ab + ' · ' + x.n)}</option>`).join('')}</select></div><div id="cres" class="v-qblist"></div></header>
+      ${prof}
+      ${q ? (ok ? `<section><h2>Closest matches <small>Same number of starts · 100 is identical</small></h2>${lists.map(L => `<h4 class="v-sub">${L.title} <small>${L.size} quarterbacks</small></h4>${L.list.map(c => compRow(c, L.md)).join('')}`).join('')}</section>` : `<div class="empty" style="margin-top:14px">Comparisons start at ${CQ.min} starts. ${esc(q.n)} has ${total}.</div>`) : ''}
+      <section><h2>${q ? 'The field' : 'Best starts to a career'} <small>First ${n} starts · ${pool.length} quarterbacks · tap a name to open his card</small></h2>${q ? '' : wins}${modes}<div style="margin-top:12px">${board}</div></section>
+      <p class="lede" style="font-size:13px;margin-top:18px">Regular season unless marked career. Starters and results since ${CQ.from} come from FiveThirtyEight's NFL Elo data (CC BY 4.0), kept current by nfelo. Fourth-quarter comebacks, game-winning drives and wins from 10 or more down are worked out from nflverse play-by-play, which starts in ${CQ.pbpFrom}. A quarterback needs ${CQ.min} starts to be compared. A match score weighs record, average margin and one-score games, plus comebacks where they are known.</p>`;
+    const pick = k => { cSel = k; cN = 0; cAll = false; draw(); window.scrollTo(0, 0); };
+    $('cfind').oninput = e => { const v = e.target.value.trim().toLowerCase(); $('cres').innerHTML = v.length < 2 ? '' : CQ.qbs.filter(x => x.n.toLowerCase().includes(v)).slice(0, 8).map(x => `<button class="tab" data-qb="${x.k}">${esc(x.n)} <small>${x.s[0][0]}–${String(x.s[x.s.length - 1][0]).slice(2)}</small></button>`).join('') || '<span style="color:var(--muted);font-size:14px">No quarterback by that name with 16 or more starts.</span>'; };
+    $('cnow').onchange = e => { if (e.target.value) pick(e.target.value); };
+    vb.onclick = e => {
+      if (e.target.closest('[data-save]')) return;      // the graphic overlay is opened by the listener in draw()
+      const w = e.target.closest('[data-n]'); if (w) { cN = +w.dataset.n; cAll = false; return cards(); }
+      const m = e.target.closest('[data-m]'); if (m) { cMode = m.dataset.m; return cards(); }
+      const th = e.target.closest('[data-ck]'); if (th) { cSort = { k: th.dataset.ck, d: cSort.k === th.dataset.ck ? -cSort.d : 1 }; return cards(); }
+      if (e.target.closest('#call')) { cAll = !cAll; return cards(); }
+      const b = e.target.closest('[data-qb]'); if (b) pick(b.dataset.qb);
+    };
+  }
+  // the trading card: one quarterback, or two side by side
+  function drawCard(a, b, m, fmt, rk) {
+    const W = FORMATS[fmt][1], H = FORMATS[fmt][2], wide = W > H, sq = W === H, tall = H > 1500, two = !!b, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+    const ta = T(qteam(a.q)), tb = two ? T(qteam(b.q)) : null, pa = CC.palette(ta), pb = two ? CC.palette(tb) : null, n = a.n, M = wide ? 80 : 60;
+    const GOLD = '#f2c14e', rr = (X, Y, w, h, r) => { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); };
+    const g0 = x.createLinearGradient(0, 0, W, H); g0.addColorStop(0, pa.brand); g0.addColorStop(0.6, '#161212'); g0.addColorStop(1, '#0a0808'); x.fillStyle = g0; x.fillRect(0, 0, W, H); pattern(x, W, H, motif(ta.ab || 'X'));
+    if (two) { x.save(); x.beginPath(); x.moveTo(W * 0.62, 0); x.lineTo(W, 0); x.lineTo(W, H); x.lineTo(W * 0.38, H); x.closePath(); x.clip(); const g = x.createLinearGradient(W, 0, 0, H); g.addColorStop(0, pb.brand); g.addColorStop(0.6, '#161212'); g.addColorStop(1, '#0a0808'); x.fillStyle = g; x.fillRect(0, 0, W, H); pattern(x, W, H, motif(tb.ab || 'X')); x.restore(); }
+    x.textAlign = 'left'; x.fillStyle = pa.accent; x.fillRect(M, 64, 120, 10); x.fillStyle = '#fff'; x.font = `700 ${wide ? 40 : 38}px ${FD}`; x.fillText(`QB CARD  ·  FIRST ${n} STARTS`, M, 128);
+    const gap = 36, fw = wide ? 430 : two ? (W - 2 * M - gap) / 2 : 520, fh = wide ? 560 : sq ? (two ? 300 : 320) : tall ? 640 : 470, fy = 168;
+    const fa = { x: wide || two ? M : (W - fw) / 2, y: fy, w: fw, h: fh, t: ta, p: pa, l: a }, fb = two ? { x: wide ? W - M - fw : M + fw + gap, y: fy, w: fw, h: fh, t: tb, p: pb, l: b } : null, frames = two ? [fa, fb] : [fa];
+    for (const f of frames) {
+      x.save(); rr(f.x, f.y, f.w, f.h, 22); x.clip(); const g = x.createLinearGradient(f.x, f.y, f.x + f.w, f.y + f.h); g.addColorStop(0, f.p.brand); g.addColorStop(1, '#1b1616'); x.fillStyle = g; x.fillRect(f.x, f.y, f.w, f.h);
+      x.globalAlpha = 0.16; x.fillStyle = '#fff'; x.font = `700 ${Math.round(f.h * 0.62)}px ${FD}`; x.textAlign = 'center'; x.fillText(f.l.q.n.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase(), f.x + f.w / 2, f.y + f.h * 0.72); x.restore();
+      let px = wide ? 58 : two ? 56 : 66; const nm = f.l.q.n.toUpperCase(); x.font = `700 ${px}px ${FD}`; while (px > 30 && x.measureText(nm).width > f.w - (two && !wide ? 64 : 8)) { px -= 2; x.font = `700 ${px}px ${FD}`; }
+      x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(nm, f.x + f.w / 2, f.y + f.h + 62); x.font = `600 27px ${FB}`; x.fillStyle = 'rgba(255,255,255,.8)'; x.fillText(`${f.t.ab || qteam(f.l.q)}  ·  ${span(f.l.q, n)}`, f.x + f.w / 2, f.y + f.h + 102);
+    }
+    const tx = wide ? fa.x + fw + (two ? 50 : 80) : M, tw = wide ? (two ? fb.x - 50 - tx : W - M - tx) : W - 2 * M, ty = wide ? (two ? 318 : 210) : fy + fh + 140, cx = tx + tw / 2;
+    const dash = '–', kn = v => v === null || v === undefined ? dash : String(v), po = q => q.p ? cnt(q.p, 'W', q.p.length) + '-' + cnt(q.p, 'L', q.p.length) : dash, sb = q => q.sb[0] + q.sb[1] ? q.sb[0] + '-' + q.sb[1] : dash;
+    const win = (u, v) => !two || u === null || v === null || u === v ? 0 : u > v ? -1 : 1, row = (l, f, key, cmp) => [l, f(a), two ? f(b) : '', two && cmp ? win(cmp(a), cmp(b)) : 0, key];
+    let R = [row('RECORD', rec, 'pct', y => y.pct), row('WIN PCT', y => p3(y.pct)), row('ONE-SCORE GAMES', y => y.ow + '-' + y.ol, 0, y => y.osp), row('4TH-QUARTER COMEBACKS', y => kn(y.f), 'f', y => y.f), row('GAME-WINNING DRIVES', y => kn(y.g), 'g', y => y.g), row('WINS FROM 10+ DOWN', y => kn(y.c), 'c', y => y.c), row('CAREER PLAYOFFS', y => po(y.q)), row('CAREER SUPER BOWLS', y => sb(y.q))];
+    R = R.filter(r => r[1] !== dash || (two && r[2] !== dash)); const avail = H - 104 - ty; while (R.length > 3 && avail / R.length < 56) R.pop();
+    const rh = Math.min(wide ? 86 : 94, Math.floor(avail / R.length)), vs = Math.min(62, rh - 24), note = R.some(r => r[1] === dash || r[2] === dash);
+    R.forEach((r, i) => { const y = ty + i * rh; x.strokeStyle = 'rgba(255,255,255,.16)'; x.lineWidth = 2; x.beginPath(); x.moveTo(tx, y); x.lineTo(tx + tw, y); x.stroke();
+      x.font = `600 ${two ? 25 : 28}px ${FD}`; x.fillStyle = 'rgba(255,255,255,.7)';
+      if (two) { x.textAlign = 'center'; x.fillText(r[0], cx, y + rh / 2 + 9); x.font = `700 ${vs}px ${FD}`; x.fillStyle = r[3] < 0 ? GOLD : '#fff'; x.fillText(r[1], tx + tw * 0.15, y + rh / 2 + vs * 0.36); x.fillStyle = r[3] > 0 ? GOLD : '#fff'; x.fillText(r[2], tx + tw * 0.85, y + rh / 2 + vs * 0.36); }
+      else { const rank = rk && rk[r[4]] ? `${ord(rk[r[4]]).toUpperCase()} OF ${rk.n} SINCE ${rk.since}` : ''; x.textAlign = 'left'; x.fillText(r[0], tx, y + rh / 2 + (rank ? -4 : 10)); if (rank) { x.fillStyle = GOLD; x.font = `600 21px ${FD}`; x.fillText(rank, tx, y + rh / 2 + 24); } x.font = `700 ${vs}px ${FD}`; x.fillStyle = '#fff'; x.textAlign = 'right'; x.fillText(r[1], tx + tw, y + rh / 2 + vs * 0.36); } });
+    x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,.55)'; x.font = `600 26px ${FD}`; x.fillText('CHAMPCALC  ·  NFL VERSE', M, H - 44);
+    if (note) { x.textAlign = 'right'; x.fillText(`–  NOT TRACKED BEFORE ${CQ.pbpFrom}`, W - M, H - 44); }
+    const im = {}, jobs = frames.map((f, i) => pic(f.l.q.h, v => { im['h' + i] = v; })).concat(frames.map((f, i) => pic(f.t.logo, v => { im['l' + i] = v; })));
+    return Promise.all(jobs).then(() => {
+      frames.forEach((f, i) => { const h = im['h' + i];
+        if (h) { x.save(); rr(f.x, f.y, f.w, f.h, 22); x.clip(); const g = x.createLinearGradient(f.x, f.y, f.x + f.w, f.y + f.h); g.addColorStop(0, f.p.brand); g.addColorStop(1, '#1b1616'); x.fillStyle = g; x.fillRect(f.x, f.y, f.w, f.h); const s = Math.max(f.w / h.width, f.h / h.height); x.drawImage(h, f.x + (f.w - h.width * s) / 2, f.y, h.width * s, h.height * s); const sh = x.createLinearGradient(0, f.y + f.h * 0.62, 0, f.y + f.h); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.6)'); x.fillStyle = sh; x.fillRect(f.x, f.y, f.w, f.h); x.restore(); }
+        rr(f.x, f.y, f.w, f.h, 22); x.strokeStyle = f.p.accent; x.lineWidth = 7; x.stroke(); rr(f.x + 12, f.y + 12, f.w - 24, f.h - 24, 14); x.strokeStyle = 'rgba(255,255,255,.28)'; x.lineWidth = 2; x.stroke();
+        if (im['l' + i]) x.drawImage(im['l' + i], f.x + 20, f.y + 20, 84, 84); });
+      if (two) { const bx = W / 2, by = wide ? 214 : fy + fh - 50, r = wide ? 84 : 76; x.beginPath(); x.arc(bx, by, r, 0, Math.PI * 2); x.fillStyle = '#0d0b0b'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 6; x.stroke(); x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = `700 ${wide ? 80 : 72}px ${FD}`; x.fillText(String(m), bx, by + 16); x.font = `600 20px ${FD}`; x.fillStyle = 'rgba(255,255,255,.75)'; x.fillText('MATCH', bx, by + 44); }
+      return c;
+    });
   }
 
   /* ---------- graphic export: 4:5 for feeds, 16:9 for a broadcast slot ---------- */
@@ -387,6 +511,7 @@
   function render(s, fmt) {
     const fonts = document.fonts && document.fonts.load ? Promise.all([`700 200px "Barlow Condensed"`, `600 44px "Barlow Condensed"`, `400 34px Barlow`, `600 28px Barlow`].map(f => document.fonts.load(f).catch(() => null))) : Promise.resolve();
     return Promise.race([fonts, new Promise(r => setTimeout(r, 1500))]).then(() => {
+      if (s.draw) return s.draw(fmt);
       const t = T(s.teams[0]), t2 = s.split ? T(s.teams[1]) : null, p = CC.palette(t), W = FORMATS[fmt][1], H = FORMATS[fmt][2], wide = W > H, sq = W === H, tall = H > 1500, by = wide ? 392 : sq ? 356 : tall ? 540 : 400, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
       const g0 = x.createLinearGradient(0, 0, W, H); g0.addColorStop(0, p.brand); g0.addColorStop(0.64, '#161212'); g0.addColorStop(1, '#0a0808'); x.fillStyle = g0; x.fillRect(0, 0, W, H); pattern(x, W, H, motif(t.ab));
       if (t2) { const p2 = CC.palette(t2); x.save(); x.beginPath(); x.moveTo(W * 0.56, 0); x.lineTo(W, 0); x.lineTo(W, H * (wide ? 0.7 : 0.36)); x.closePath(); x.clip(); const g = x.createLinearGradient(W, 0, W * 0.6, H * 0.4); g.addColorStop(0, p2.brand); g.addColorStop(1, '#161212'); x.fillStyle = g; x.fillRect(0, 0, W, H); pattern(x, W, H, motif(t2.ab)); x.restore(); }
@@ -412,9 +537,9 @@
     });
   }
   // the same story as text, in four voices, for a script, a post or a segment
-  const COUNTER = { allowed: 'One game against one defense. Game script and injuries in the secondary move a yardage total as much as the quarterback does.', leaguehigh: 'Volume drives single-game highs. Overtime, shootouts and trailing all add snaps.', history: 'The books here start in 1999, and offenses throw more now than in any era before it.', held: 'One quiet day is a small sample. Weather, injuries and a run-heavy plan hold a passer down as much as coverage does.', comeback: 'A comeback this size needs the other team to help. Win probability is calibrated on average teams.', game: 'Volatile is not the same as well played.', wpa: 'WPA hands the quarterback credit for situations his defense and his receivers created, and one close finish can carry a whole week.', empty: 'Yards and touchdowns with the game decided still came against an NFL defense, and prevent coverage gives some of them away.', clutch: 'Late-game samples are small and swing from year to year.', play: 'It is one snap.', streak: 'Who the games were against matters more than how many.', offense: 'One game, with no adjustment for the opponent.', defense: 'One game, with no adjustment for the opponent.', trend: 'Four weeks is a small sample, and the schedule inside it may explain most of the move.', close: 'One-score records fall back toward even from one season to the next.', brady: 'A season is a few dozen of these snaps. Two plays either way moves the number.', matchup: 'Season ranks do not know who is hurt this week.' };
+  const COUNTER = { allowed: 'One game against one defense. Game script and injuries in the secondary move a yardage total as much as the quarterback does.', leaguehigh: 'Volume drives single-game highs. Overtime, shootouts and trailing all add snaps.', history: 'The books here start in 1999, and offenses throw more now than in any era before it.', held: 'One quiet day is a small sample. Weather, injuries and a run-heavy plan hold a passer down as much as coverage does.', comeback: 'A comeback this size needs the other team to help. Win probability is calibrated on average teams.', game: 'Volatile is not the same as well played.', wpa: 'WPA hands the quarterback credit for situations his defense and his receivers created, and one close finish can carry a whole week.', empty: 'Yards and touchdowns with the game decided still came against an NFL defense, and prevent coverage gives some of them away.', clutch: 'Late-game samples are small and swing from year to year.', play: 'It is one snap.', streak: 'Who the games were against matters more than how many.', offense: 'One game, with no adjustment for the opponent.', defense: 'One game, with no adjustment for the opponent.', trend: 'Four weeks is a small sample, and the schedule inside it may explain most of the move.', close: 'One-score records fall back toward even from one season to the next.', brady: 'A season is a few dozen of these snaps. Two plays either way moves the number.', matchup: 'Season ranks do not know who is hurt this week.', cards: 'Wins belong to teams. A record leans on the defense, the kicker and the schedule, and comeback chances only come to teams that fall behind.' };
   function copyText(s, kind) {
-    const h = tn(s.headline), d = tn(s.deck || ''), also = (s.also || []).map(tn), list = s.bars && s.bars.length > 1 ? s.bars.map(b => `${b.l}: ${b.show || b.v}`) : [], src = `Source: nflverse play-by-play via ChampCalc, ${V.season} season${s.season ? '' : ', Week ' + s.week}.`;
+    const h = tn(s.headline), d = tn(s.deck || ''), also = (s.also || []).map(tn), list = s.bars && s.bars.length > 1 ? s.bars.map(b => `${b.l}: ${b.show || b.v}`) : [], src = s.src || `Source: nflverse play-by-play via ChampCalc, ${V.season} season${s.season ? '' : ', Week ' + s.week}.`;
     if (kind === 'social') return `${h}${list.length ? '\n\n' + list.slice(0, 4).join('\n') : ''}\n\nchampcalc.vercel.app`;
     if (kind === 'debate') return `CASE: ${h} ${d}\n\nCOUNTERPOINT: ${COUNTER[s.type] || 'One data point is not a verdict.'}\n\n${src}`;
     if (kind === 'broadcast') return `Here's the number to know: ${s.big}, ${s.bigLabel}. ${h} ${d}${also.length ? ' One more thing: ' + also[0] : ''}`;
@@ -426,7 +551,7 @@
     ov.innerHTML = `<div class="v-gfxin"><div class="v-gfxbar">${FORMATS.map((f, i) => `<button class="tab" data-f="${i}" aria-pressed="${i === 0}">${f[0]}</button>`).join('')}<button class="btn" data-x="1" style="margin-left:auto">Close</button></div><div class="v-gfxim"><p class="loading">Drawing…</p></div><div class="v-gfxbar"><button class="btn" data-d="1">Download PNG</button>${navigator.share ? '<button class="btn" data-sh="1">Share</button>' : ''}</div>
       <div class="v-gfxbar"><select class="v-sel" data-ck="1" aria-label="Text format"><option value="analyst">Analyst brief</option><option value="social">Social caption</option><option value="debate">Debate + counterpoint</option><option value="broadcast">Broadcast script</option></select><button class="btn" data-cp="1">Copy text</button></div><textarea class="v-gfxtxt" rows="7" aria-label="Story text, editable"></textarea></div>`;
     document.body.appendChild(ov);
-    const name = () => `champcalc-${s.season ? 'season' : 'wk' + s.week}-${s.teams.join('-')}-${s.type}${FORMATS[fmt][3]}.png`, txt = ov.querySelector('.v-gfxtxt'), kind = ov.querySelector('[data-ck]'); txt.value = copyText(s, 'analyst'); kind.onchange = () => { txt.value = copyText(s, kind.value); };
+    const name = () => (s.fname || `champcalc-${s.season ? 'season' : 'wk' + s.week}-${s.teams.join('-')}-${s.type}`) + `${FORMATS[fmt][3]}.png`, txt = ov.querySelector('.v-gfxtxt'), kind = ov.querySelector('[data-ck]'); txt.value = copyText(s, 'analyst'); kind.onchange = () => { txt.value = copyText(s, kind.value); };
     const key = e => { if (e.key === 'Escape') close(); }, close = () => { if (url) URL.revokeObjectURL(url); document.removeEventListener('keydown', key); ov.remove(); };
     const paint = () => { blob = null; ov.querySelector('.v-gfxim').innerHTML = '<p class="loading">Drawing…</p>'; const w = fmt; render(s, w).then(c => c.toBlob(b => { if (w !== fmt || !ov.isConnected || !b) return; blob = b; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(b); ov.querySelector('.v-gfxim').innerHTML = `<img src="${url}" alt="${esc(tn(s.headline))}">`; }, 'image/png')); };
     document.addEventListener('keydown', key);
@@ -441,6 +566,6 @@
     paint();
   }
 
-  const VIEWS = { prep, brady, matchups, teams, players, wpa, records };
+  const VIEWS = { prep, brady, cards, matchups, teams, players, wpa, records };
   window.Verse = { init };
 })();

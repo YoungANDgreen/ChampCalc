@@ -265,6 +265,8 @@ if (require.main === module) (async () => {
   let verse = null;
   try { verse = await require('./verse.js')(OUT, SEASON, !!process.env.MOCK && !process.env.VERSE_REAL); }
   catch (e) { console.log('Verse build skipped:', e.message); }
+  // quarterback careers for the QB cards: committed history plus the season in progress
+  if (verse) { try { verse.cards = (await require('./careers.js')(OUT, SEASON, !!process.env.MOCK && !process.env.VERSE_REAL)).qbs; console.log('QB cards:', verse.cards, 'quarterbacks'); } catch (e) { console.log('QB cards skipped:', e.message); } }
   const lastDone = games.filter(g => g.done).map(g => g.date).sort().pop();
   fs.writeFileSync(path.join(OUT, 'data', 'index.json'), JSON.stringify({ season: SEASON, built: new Date().toISOString(), through: lastDone ? day(lastDone) : null, confs: index, nfl, verse, model: { hfa: HFA, sd: SD, exactMax: EXACT_MAX, mcN: MC_N, cfpN: CFP_N } }));
   for (const f of fs.readdirSync(path.join(__dirname, '..', 'site'))) fs.copyFileSync(path.join(__dirname, '..', 'site', f), path.join(OUT, f));
