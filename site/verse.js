@@ -365,7 +365,7 @@
     x.restore();
   }
   function drawBars(x, s, b, p) {
-    const mx = Math.max.apply(null, s.bars.map(r => Math.abs(r.v))) || 1, n = Math.max(0, Math.min(6, s.bars.length, Math.floor((b.h - 44) / 58))); if (!n) return;
+    const mx = Math.max.apply(null, s.bars.map(r => Math.abs(r.v))) || 1, n = Math.max(0, Math.min(6, s.bars.length, Math.floor((b.h - 44) / 58))); if (n < Math.min(3, s.bars.length)) return;   // a chart of one bar says nothing
     x.font = `600 26px ${FD}`; x.fillStyle = 'rgba(255,255,255,.62)'; x.textAlign = 'left'; x.fillText(lines(x, tn(s.barLabel || '').toUpperCase(), b.w, 1)[0] || '', b.x, b.y + 22); let y = b.y + 44;
     s.bars.slice(0, n).forEach(r => { const frac = Math.abs(r.v) / mx, val = r.show || String(r.v);
       x.fillStyle = 'rgba(255,255,255,.1)'; x.fillRect(b.x, y, b.w, 44); x.fillStyle = r.hi ? p.accent : 'rgba(255,255,255,.34)'; x.fillRect(b.x, y, b.w * frac, 44);
