@@ -72,8 +72,8 @@ function mockData(season) {
   return { plays, box, hist };
 }
 
-const PBP_COLS = ['yardline_100', 'qb_kneel', 'qb_spike', 'two_point_attempt', 'pass_touchdown', 'rush_touchdown', 'game_id', 'week', 'season_type', 'home_team', 'away_team', 'posteam', 'defteam', 'qtr', 'down', 'ydstogo', 'play_type', 'yards_gained', 'epa', 'wpa', 'wp', 'home_wp', 'success', 'pass', 'rush', 'qb_dropback', 'cpoe', 'passer_id', 'passer', 'rusher_id', 'rusher', 'receiver_id', 'receiver', 'passer_player_id', 'passer_player_name', 'rusher_player_id', 'rusher_player_name', 'receiver_player_id', 'receiver_player_name', 'touchdown', 'interception', 'fumble_lost', 'sack', 'desc', 'score_differential', 'game_seconds_remaining', 'third_down_converted', 'third_down_failed', 'total_home_score', 'total_away_score', 'home_score', 'away_score'];
-const NUMS = new Set(['yardline_100', 'qb_kneel', 'qb_spike', 'two_point_attempt', 'pass_touchdown', 'rush_touchdown', 'week', 'qtr', 'down', 'ydstogo', 'yards_gained', 'epa', 'wpa', 'wp', 'home_wp', 'success', 'pass', 'rush', 'qb_dropback', 'cpoe', 'touchdown', 'interception', 'fumble_lost', 'sack', 'score_differential', 'game_seconds_remaining', 'third_down_converted', 'third_down_failed', 'total_home_score', 'total_away_score', 'home_score', 'away_score']);
+const PBP_COLS = ['yardline_100', 'qb_kneel', 'qb_spike', 'two_point_attempt', 'pass_touchdown', 'rush_touchdown', 'game_id', 'week', 'season_type', 'home_team', 'away_team', 'posteam', 'defteam', 'qtr', 'down', 'ydstogo', 'play_type', 'yards_gained', 'epa', 'wpa', 'wp', 'home_wp', 'success', 'pass', 'rush', 'qb_dropback', 'cpoe', 'passer_id', 'passer', 'rusher_id', 'rusher', 'receiver_id', 'receiver', 'passer_player_id', 'passer_player_name', 'rusher_player_id', 'rusher_player_name', 'receiver_player_id', 'receiver_player_name', 'touchdown', 'interception', 'fumble_lost', 'sack', 'desc', 'score_differential', 'game_seconds_remaining', 'third_down_converted', 'third_down_failed', 'total_home_score', 'total_away_score', 'home_score', 'away_score', 'fixed_drive', 'fixed_drive_result', 'complete_pass', 'incomplete_pass', 'passing_yards', 'rushing_yards'];
+const NUMS = new Set(['yardline_100', 'qb_kneel', 'qb_spike', 'two_point_attempt', 'pass_touchdown', 'rush_touchdown', 'week', 'qtr', 'down', 'ydstogo', 'yards_gained', 'epa', 'wpa', 'wp', 'home_wp', 'success', 'pass', 'rush', 'qb_dropback', 'cpoe', 'touchdown', 'interception', 'fumble_lost', 'sack', 'score_differential', 'game_seconds_remaining', 'third_down_converted', 'third_down_failed', 'total_home_score', 'total_away_score', 'home_score', 'away_score', 'fixed_drive', 'complete_pass', 'incomplete_pass', 'passing_yards', 'rushing_yards']);
 const BOX_NUM = ['week', 'completions', 'attempts', 'passing_yards', 'passing_tds', 'passing_interceptions', 'sacks_suffered', 'passing_epa', 'carries', 'rushing_yards', 'rushing_tds', 'receptions', 'targets', 'receiving_yards', 'receiving_tds', 'def_sacks', 'def_interceptions'];
 const low = s => s.toLowerCase().replace(' tds', ' touchdowns');
 const HSTATS = { passing_yards: 'Passing yards', passing_tds: 'Passing TDs', rushing_yards: 'Rushing yards', rushing_tds: 'Rushing TDs', receiving_yards: 'Receiving yards', receptions: 'Receptions', receiving_tds: 'Receiving TDs', def_sacks: 'Sacks' };
@@ -156,37 +156,42 @@ module.exports = async function (OUT, season, useMock) {
   const rbs = Object.values(PS).filter(s => s.car >= Math.max(30, 6 * doneWeeks.length) && info(s.id).pos !== 'QB').map(s => { const m = info(s.id); return { id: s.id, name: m.name, team: m.team, head: m.head, pos: m.pos, g: s.g, car: s.car, yds: s.ry, td: s.rtd, epa: r3(s.rEpa / s.car), wpa: r3(s.rWpa), rec: s.rec, recy: s.recy }; });
   const wrs = Object.values(PS).filter(s => s.tgt >= Math.max(20, 4 * doneWeeks.length)).map(s => { const m = info(s.id); return { id: s.id, name: m.name, team: m.team, head: m.head, pos: m.pos, g: s.g, tgt: s.tgt, rec: s.rec, yds: s.recy, td: s.rectd, epa: r3(s.tEpa / s.tgt), wpa: r3(s.tWpa) }; });
 
-  /* ---- Brady Reps: live quarterback snaps where succeeding instead of failing has at least doubled the odds of winning ---- */
+  /* ---- Brady Reps: quarterback snaps on drives the offense has to have (the rules are in build/brady.js) ---- */
   let brady = null;
   try {
     const dir = path.join(__dirname, 'history'), LV = JSON.parse(fs.readFileSync(path.join(dir, 'leverage.json'))), BH = JSON.parse(fs.readFileSync(path.join(dir, 'brady.json')));
-    const band = L => L < 1.5 ? 0 : L < 2 ? 1 : L < 3 ? 2 : 3, rows = {}, bgame = {}, log = {}, es = [0, 0, 0, 0];
-    const when = p => { const s = p.qtr >= 5 ? p.game_seconds_remaining : p.game_seconds_remaining - (4 - p.qtr) * 900; return (p.qtr >= 5 ? 'OT ' : 'Q' + p.qtr + ' ') + Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); };
+    if (LV.v !== 2 || BH.v !== 2) throw new Error('history files predate this definition; run build/brady-history.js');
+    const BK = BR.BLOCK, BAR = LV.bar, rows = {}, bgame = {}, dlog = {}, es = [0, 0], r10 = x => Math.round(x * 10) / 10;
+    const when = (qtr, gsr) => { const s = qtr >= 5 ? gsr : gsr - (4 - qtr) * 900; return (qtr >= 5 ? 'OT ' : 'Q' + qtr + ' ') + Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); };
     const done = new Set(G.map(g => g.id)), feed = plays.filter(p => done.has(p.game_id)).map(p => [p, 0]).concat(post.filter(p => p.home_score !== null).map(p => [p, 1]));
+    const tr = BR.tracker(); for (const [p] of feed) tr.push(p);
+    const D = tr.end(); for (const d of D.values()) d.cost = BR.isLive(d.wp0) && d.gsr !== null && d.qtr !== null ? BR.costOf(d.wp0, LV.mf[BR.dCell(d.wp0, d.gsr, d.qtr)] / 1000) : -1;
     for (const [p, stage] of feed) {
-      const g = { id: p.game_id, week: p.week };
-      if (!BR.gradable(p) || !p.posteam || !BR.isLive(p.wp)) continue;
+      if (!p.posteam || !BR.gradable(p) || !BR.isLive(p.wp)) continue;
       const pid = p.qb_dropback === 1 && p.passer_id ? p.passer_id : (p.rush === 1 && p.rusher_id && info(p.rusher_id).pos === 'QB' ? p.rusher_id : null); if (!pid) continue;
-      const c = BR.cellOf(p.wp, p.game_seconds_remaining, p.qtr, p.down, p.ydstogo, p.yardline_100), L = LV.lev[c] / 100, e = LV.exp[c] / 1000, ok = p.epa > 0 ? 1 : 0, b = band(L) * 4;
-      const r = rows[pid + '|' + stage] || (rows[pid + '|' + stage] = { pid, t: stage, n: 0, b: new Array(16).fill(0) }); r.n++; r.b[b]++; r.b[b + 1] += ok; r.b[b + 2] += e; r.b[b + 3] += p.epa; es[L >= 1.5 ? 2 : 0] += ok; es[L >= 1.5 ? 3 : 1] += e;
-      if (L < 2) continue;
-      const k = pid + '|' + g.id, x = bgame[k] || (bgame[k] = { pid, t: stage, gid: g.id, w: g.week, tm: p.posteam, opp: p.defteam, n: 0, won: 0, exp: 0, epa: 0, wpa: 0 }); x.n++; x.won += ok; x.exp += e; x.epa += p.epa; x.wpa += p.wpa;
-      if (!stage) (log[pid] = log[pid] || []).push({ qb: info(pid).name, tm: p.posteam, w: g.week, opp: p.defteam, t: when(p), dn: p.down, tg: p.ydstogo, yl: p.yardline_100, sd: p.score_differential, x: L, ok, epa: r3(p.epa), wpa: r3(p.wpa), d: clean(p.desc || '') });
+      const r = rows[pid + '|' + stage] || (rows[pid + '|' + stage] = { pid, t: stage, n: 0, b: new Array(BR.ROW).fill(0) }); r.n++;
+      const dk = p.game_id + '|' + (p.posteam === p.home_team ? 1 : 0) + '|' + p.fixed_drive, dv = D.get(dk);
+      if (!dv || dv.cost < BAR || !BR.needs(p.score_differential)) continue;
+      const e = LV.exp[BR.cellOf(p.wp, p.game_seconds_remaining, p.qtr, p.down, p.ydstogo, p.yardline_100)] / 1000, ok = p.epa > 0 ? 1 : 0, o = 2 * BK + 3 * BR.bandOf(dv.cost);
+      BR.tally(r.b, p.qtr >= 4 ? BK : 0, p, ok, e); r.b[o]++; r.b[o + 1] += ok; r.b[o + 2] += e; es[0] += ok; es[1] += e;
+      const k = pid + '|' + p.game_id, x = bgame[k] || (bgame[k] = { pid, t: stage, gid: p.game_id, w: p.week, tm: p.posteam, opp: p.defteam, n: 0, won: 0, exp: 0, epa: 0, wpa: 0, s: new Array(BK).fill(0) }); x.n++; x.won += ok; x.exp += e; x.epa += p.epa; x.wpa += p.wpa; BR.tally(x.s, 0, p, ok, e);
+      if (!stage) { const L = dlog[dk] || (dlog[dk] = { tm: p.posteam, w: p.week, opp: p.defteam, t: when(dv.qtr, dv.gsr), sd: dv.sd, cost: Math.round(100 * dv.cost), res: dv.res, n: 0, won: 0, wpa: 0, by: {} }); L.n++; L.won += ok; L.wpa += p.wpa; L.by[pid] = (L.by[pid] || 0) + 1; }
     }
     // grade this season against this season: scale the all-era expectation by what the league has actually won
     // (everything is rounded here the way it is written to the file, so a story and a table can never disagree by a decimal)
-    const r10 = x => Math.round(x * 10) / 10, era = [es[1] ? es[0] / es[1] : 1, es[3] ? es[2] / es[3] : 1].map(x => Math.round(x * 1000) / 1000);
-    for (const k in bgame) bgame[k].exp = r10(bgame[k].exp * era[1]); for (const k in rows) rows[k].b = rows[k].b.map((v, i) => i % 4 >= 2 ? r10(v) : v);
-    const at = (r, lo) => { let n = 0, won = 0, exp = 0, epa = 0; for (let b = lo; b < 4; b++) { n += r.b[b * 4]; won += r.b[b * 4 + 1]; exp += r.b[b * 4 + 2] * era[b ? 1 : 0]; epa += r.b[b * 4 + 3]; } return { n, won, exp, epa }; };
+    const era = es[1] ? Math.round(1000 * es[0] / es[1]) / 1000 : 1;
+    for (const k in bgame) bgame[k].exp = r10(bgame[k].exp * era); for (const k in rows) rows[k].b = BR.round(rows[k].b);
+    const at = r => { const o = { n: 0, won: 0, exp: 0, epa: 0, wpa: 0, cmp: 0, att: 0, yds: 0, td: 0, int: 0, sk: 0 }; for (const s of [0, BK]) { o.n += r.b[s]; o.won += r.b[s + 1]; o.exp += r.b[s + 2] * era; o.epa += r.b[s + 3]; o.wpa += r.b[s + 4]; o.cmp += r.b[s + 5]; o.att += r.b[s + 6]; o.yds += r.b[s + 7]; o.td += r.b[s + 8]; o.int += r.b[s + 9]; o.sk += r.b[s + 10]; } return o; };
     const hg = BH.games.best.map(x => x[7] - x[8]);   // wins over expected in the best games since 1999, to place this season's
     const reg = {}; for (const k in rows) if (!rows[k].t) reg[rows[k].pid] = rows[k];
-    brady = { rows: reg, games: Object.values(bgame).filter(x => !x.t), log, at, hist: BH, gameRank: v => { let r = 1; for (const h of hg) if (h > v) r++; return r <= hg.length ? r : null; } };
+    const drives = Object.values(dlog).map(L => ({ tm: L.tm, qb: info(Object.keys(L.by).sort((a, b) => L.by[b] - L.by[a])[0]).name, w: L.w, opp: L.opp, t: L.t, sd: L.sd, cost: L.cost, res: L.res, n: L.n, won: L.won, wpa: r3(L.wpa) }));
+    brady = { rows: reg, games: Object.values(bgame).filter(x => !x.t), drives, at, bar: BAR, hist: BH, gameRank: v => { let r = 1; for (const h of hg) if (h > v) r++; return r <= hg.length ? r : null; } };
     const names = Object.assign({}, BH.names);
     for (const k in rows) { const pid = rows[k].pid, m = info(pid); names[pid] = [m.name, m.head || (names[pid] || [])[1] || '']; }
     fs.writeFileSync(path.join(OUT, 'data', 'brady.json'), JSON.stringify(Object.assign({}, BH, { season, names, era: Object.assign({}, BH.era, { [season]: era }),
       rows: BH.rows.concat(Object.values(rows).map(r => [r.pid, season, r.t, info(r.pid).team, r.n].concat(r.b))),
       cur: Object.values(bgame).map(x => [x.pid, season, x.w, x.t, x.tm, x.opp, x.n, x.won, x.exp, r10(x.epa), Math.round(x.wpa * 100) / 100]) })));
-    qbs.forEach(q => { const r = reg[q.id]; if (!r) return; const a = at(r, 2), b = at(r, 1); q.br = [a.n, a.won, r10(a.exp), r3(a.epa)]; q.pr = [b.n, b.won, r10(b.exp), r3(b.epa)]; q.live = r.n; });
+    qbs.forEach(q => { const r = reg[q.id]; if (!r) return; const a = at(r); q.br = [a.n, a.won, r10(a.exp), r3(a.epa), Math.round(a.wpa * 100) / 100]; q.bs = [a.cmp, a.att, a.yds, a.td, a.int, a.sk]; });
   } catch (e) { console.log('Brady Reps skipped:', e.message); }
   /* ---- franchise history since 1999 ---- */
   const top = {}, seasonTop = {}, leagueTop = {};
@@ -288,13 +293,14 @@ module.exports = async function (OUT, season, useMock) {
         if (dn.d <= -10) S(wk, 'trend', 52 - dn.d, { teams: [dn.t], big: '#' + dn.a, bigLabel: word + ' over the last four weeks', headline: `${N_(dn.t)}'s ${word} has fallen to ${ord(dn.a)} in EPA per play over the last four weeks. Before that it ranked ${ord(dn.b)}.`, deck: `EPA per play ${side === 'off' ? '' : 'allowed '}went from ${fmtSign(dn.was.toFixed(3))} through Week ${wk - 4} to ${fmtSign(dn.now.toFixed(3))} since.` });
       }
     }
-    // 12. Brady Reps: the best and worst days on snaps that double the odds of winning
-    if (brady) { const gs = brady.games.filter(x => x.w === wk && x.n >= 6).map(x => Object.assign({ net: x.won - x.exp }, x)).sort((a, b) => b.net - a.net);
-      const card = (x, good) => { const m = info(x.pid), rk = good ? brady.gameRank(x.net) : null; S(wk, 'brady', (good ? 64 + 7 * x.net : 56 + 6 * -x.net) + x.n / 2, { teams: [x.tm, x.opp], pid: x.pid, player: m.name, head: m.head, big: x.won + '/' + x.n, bigLabel: 'Brady Reps won',
+    // 12. Brady Reps: the best and worst days on the drives a team had to have
+    if (brady) { const gs = brady.games.filter(x => x.w === wk && x.n >= 8).map(x => Object.assign({ net: x.won - x.exp }, x)).sort((a, b) => b.net - a.net);
+      const line = x => `${x.s[5]} of ${x.s[6]} for ${x.s[7]} yards${x.s[8] ? `, ${x.s[8]} touchdown${x.s[8] > 1 ? 's' : ''}` : ''}${x.s[9] ? `, ${x.s[9]} interception${x.s[9] > 1 ? 's' : ''}` : ''}`;
+      const card = (x, good) => { const m = info(x.pid), rk = good ? brady.gameRank(x.net) : null; S(wk, 'brady', (good ? 64 + 5 * x.net : 56 + 4 * -x.net) + x.n / 4, { teams: [x.tm, x.opp], pid: x.pid, player: m.name, head: m.head, big: x.won + '/' + x.n, bigLabel: 'Brady Reps won',
         headline: `${m.name} won ${x.won} of ${x.n} Brady Reps against ${N_(x.opp)}, ${Math.abs(x.net).toFixed(1)} ${good ? 'more' : 'fewer'} than quarterbacks usually win from those spots.`,
-        deck: `A Brady Rep is a snap where succeeding instead of failing at least doubles the odds of winning. He averaged ${fmtSign((x.epa / x.n).toFixed(2))} EPA on them.${rk ? ` By wins over expected it is the ${ord(rk)}-best Brady Rep game since ${brady.hist.seasons[0]}.` : ''}`,
+        deck: `Brady Reps are the snaps on drives a team has to have: tied or behind, with an empty drive costing at least ${Math.round(100 * brady.bar)}% of its chance to win. On them he was ${line(x)}, worth ${fmtSign(x.wpa.toFixed(2))} wins.${rk ? ` By wins over expected it is the ${ord(rk)}-best Brady Rep game since ${brady.hist.seasons[0]}.` : ''}`,
         bars: (good ? gs.slice(0, 6) : gs.slice(-6).reverse()).map(y => ({ l: `${info(y.pid).name} ${y.won}/${y.n}`, v: Math.round(y.net * 10) / 10, hi: y.pid === x.pid })), barLabel: 'Brady Reps won over expected, Week ' + wk }); };
-      if (gs[0] && gs[0].net >= 2) card(gs[0], true); const low = gs[gs.length - 1]; if (low && low.net <= -2.5 && low !== gs[0]) card(low, false); }
+      if (gs[0] && gs[0].net >= 2.5) card(gs[0], true); const low = gs[gs.length - 1]; if (low && low.net <= -3 && low !== gs[0]) card(low, false); }
     // 11. records in one-score games
     if (wk >= 8) for (const t of teams) {
       if (!TG[t][wk]) continue; let cw = 0, cl2 = 0, ow = 0, ol = 0;
@@ -307,8 +313,8 @@ module.exports = async function (OUT, season, useMock) {
   if (qbs.length > 8) { const g = qbs.slice().sort((a, b) => b.gap - a.gap)[0], l = qbs.slice().sort((a, b) => a.gap - b.gap)[0];
     S(W, 'clutch', 68, { season: 1, teams: [g.team], pid: g.id, player: g.name, head: g.head, big: '#' + g.wpaRk, bigLabel: 'in win probability added', headline: `${g.name} ranks ${ord(g.epaRk)} among quarterbacks in EPA per play and ${ord(g.wpaRk)} in win probability added.`, deck: `No starter gets a bigger lift from WPA. ${fmtSign(g.clutchWpa.toFixed(2))} wins of it came in the fourth quarter or overtime of one-score games, which ranks ${ord(g.clutchRk)}.`, bars: qbs.slice().sort((a, b) => b.gap - a.gap).slice(0, 6).map(x => ({ l: `${x.name}: EPA #${x.epaRk}, WPA #${x.wpaRk}`, v: x.gap, hi: x.id === g.id })), barLabel: 'WPA lift over EPA (standard deviations)' });
     S(W, 'empty', 56, { season: 1, teams: [l.team], pid: l.id, player: l.name, head: l.head, big: '#' + l.epaRk, bigLabel: 'in EPA per play', headline: `${l.name} is ${ord(l.epaRk)} in EPA per play but ${ord(l.wpaRk)} in win probability added.`, deck: `That is the widest gap in the other direction.${l.garbShare !== null ? ` ${Math.round(100 * l.garbShare)}% of his positive EPA has come with the game already decided, against ${Math.round(100 * sum(qbs, q => q.garbShare || 0) / qbs.length)}% for the average starter.` : ''}` }); }
-  if (brady) { const all = Object.values(brady.rows).map(r => Object.assign({ pid: r.pid }, brady.at(r, 2))).filter(x => x.n >= 12).map(x => Object.assign(x, { net: x.won - x.exp })).sort((a, b) => b.net - a.net), x = all[0];
-    if (x && x.net >= 2) { const m = info(x.pid); S(W, 'brady', 70, { season: 1, teams: [m.team], pid: x.pid, player: m.name, head: m.head, big: x.won + '/' + x.n, bigLabel: 'Brady Reps won this season', headline: `${m.name} has won ${x.won} of ${x.n} Brady Reps this season, ${x.net.toFixed(1)} more than expected and the best mark in the league.`, deck: `Brady Reps are live snaps where succeeding instead of failing at least doubles the odds of winning, about one quarterback play in twenty. The league as a whole has won ${Math.round(100 * sum(all, y => y.won) / sum(all, y => y.n))}% of them this season.`, bars: all.slice(0, 6).map(y => ({ l: `${info(y.pid).name} ${y.won}/${y.n}`, v: Math.round(y.net * 10) / 10, hi: y.pid === x.pid })), barLabel: 'Brady Reps won over expected, ' + season }); } }
+  if (brady) { const all = Object.values(brady.rows).map(r => Object.assign({ pid: r.pid }, brady.at(r))).filter(x => x.n >= 40).map(x => Object.assign(x, { net: x.won - x.exp })).sort((a, b) => b.net - a.net), x = all[0];
+    if (x && x.net >= 4) { const m = info(x.pid); S(W, 'brady', 70, { season: 1, teams: [m.team], pid: x.pid, player: m.name, head: m.head, big: x.won + '/' + x.n, bigLabel: 'Brady Reps won this season', headline: `${m.name} has won ${x.won} of ${x.n} Brady Reps this season, ${x.net.toFixed(1)} more than expected and the best mark in the league.`, deck: `Brady Reps are the snaps on drives a team has to have: tied or behind, with an empty drive costing at least ${Math.round(100 * brady.bar)}% of its chance to win. On them he is ${x.cmp} of ${x.att} for ${x.yds} yards, ${x.td} touchdown${x.td === 1 ? '' : 's'} and ${x.int} interception${x.int === 1 ? '' : 's'}. The league has won ${Math.round(100 * sum(all, y => y.won) / sum(all, y => y.n))}% of its Brady Reps this season.`, bars: all.slice(0, 6).map(y => ({ l: `${info(y.pid).name} ${y.won}/${y.n}`, v: Math.round(y.net * 10) / 10, hi: y.pid === x.pid })), barLabel: 'Brady Reps won over expected, ' + season }); } }
   // one card per player-game: the strongest angle leads and the others ride along as extra notes
   { const by = {}; for (const s of stories) { if (!s.pid || s.season) continue; (by[s.pid + '|' + s.week] = by[s.pid + '|' + s.week] || []).push(s); }
     const drop = new Set(); for (const k in by) { const g = by[k].sort((a, b) => b.score - a.score); if (g.length < 2) continue; g[0].also = g.slice(1).map(x => x.headline); g[0].score += 4 * (g.length - 1); g.slice(1).forEach(x => drop.add(x)); }
@@ -335,7 +341,7 @@ module.exports = async function (OUT, season, useMock) {
     const bigs = []; G.filter(g => g.home === t || g.away === t).forEach(g => g.plays.forEach(p => { if (p.wpa !== null && p.posteam && Math.abs(p.wpa) >= 0.1 && p.desc) bigs.push({ w: g.week, opp: g.home === t ? g.away : g.home, v: r3(p.posteam === t ? p.wpa : -p.wpa), q: p.qtr, d: clean(p.desc) }); }));
     const rec = {}, srec = {}; for (const st in HSTATS) { rec[st] = (top[t + '|' + st] || []).slice(0, 10); srec[st] = (seasonTop[t + '|' + st] || []).slice(0, 10).map(x => ({ v: x.v, n: x.n, y: x.y, g: x.g })); }
     const ld = arr => arr.filter(x => x.team === t);
-    fs.writeFileSync(path.join(OUT, 'data', `verse-${t}.json`), JSON.stringify({ team: t, reps: brady ? [].concat.apply([], Object.values(brady.log)).filter(x => x.tm === t).sort((a, b) => a.w - b.w) : [], log, best: bigs.filter(b => b.v > 0).sort((a, b) => b.v - a.v).slice(0, 8), worst: bigs.filter(b => b.v < 0).sort((a, b) => a.v - b.v).slice(0, 5), rec, srec, qbs: ld(qbs), rbs: ld(rbs).sort((a, b) => b.yds - a.yds), wrs: ld(wrs).sort((a, b) => b.yds - a.yds) }));
+    fs.writeFileSync(path.join(OUT, 'data', `verse-${t}.json`), JSON.stringify({ team: t, drives: brady ? brady.drives.filter(x => x.tm === t).sort((a, b) => a.w - b.w) : [], log, best: bigs.filter(b => b.v > 0).sort((a, b) => b.v - a.v).slice(0, 8), worst: bigs.filter(b => b.v < 0).sort((a, b) => a.v - b.v).slice(0, 5), rec, srec, qbs: ld(qbs), rbs: ld(rbs).sort((a, b) => b.yds - a.yds), wrs: ld(wrs).sort((a, b) => b.yds - a.yds) }));
   }
   // per-week building blocks so the front end can recompute any window of weeks
   const TF = ['n', 'epa', 'suc', 'pn', 'pepa', 'rn', 'repa', 'wpa', 'expl', 'cn', 'cepa', 'cwpa', 'gepa', 'to', 'sk', 't3', 't3c', 'yds'], wkT = {}, wkQ = {};
