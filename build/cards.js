@@ -4,8 +4,9 @@
    Sources, all through nflverse:
      play-by-play           the play, air yards, completion probability, recorded quarterback hits and sacks, flags
      FTN charting (2022 on) hash, alignment, box and rush counts, blitzers, which read was thrown, catchable, throwaway
-     participation file     time to throw, pressure, route, coverage and personnel on every play. A season's file is
-                            published after that season ends, so the current season has none of it until then
+     participation file     time to throw, pressure, route, coverage and personnel on every play, from FTN Data
+                            (CC BY-SA 4.0, credit "FTN Data via nflverse"). A season's file is published after that
+                            season ends, so the current season has none of it until then
      Next Gen Stats         game averages for the passer and the receiver, and the league's season averages beside them
    The grade, 0 to 100:  total = average(read, result, impact, consequences) x difficulty multiplier (0.80 to 1.20)
      read          what the charting says about the decision; averaged with the owner's film grade when build/film-grades.csv has one
