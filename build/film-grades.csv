@@ -1,0 +1,9 @@
+# Film grades for the read on a snap, from watching the play. The build averages each one with the charting read.
+# One line per snap:   game_id,play_id,grade,note
+#   game_id  the nflverse game id (for example 2026_03_LA_DEN)
+#   play_id  the play's number in the nflverse play-by-play
+#   grade    0 to 100: was it the right read and the right throw for the coverage
+#   note     optional, a few words on why
+# Nobody types the ids by hand: grade a snap in the box on its play card, then "Copy my film grades" on a team page
+# gives every graded snap as a line ready to paste below.
+game_id,play_id,grade,note
