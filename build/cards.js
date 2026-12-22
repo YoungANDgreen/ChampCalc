@@ -8,14 +8,15 @@
                             (CC BY-SA 4.0, credit "FTN Data via nflverse"). A season's file is published after that
                             season ends, so the current season has none of it until then
      Next Gen Stats         game averages for the passer and the receiver, and the league's season averages beside them
-   The grade, 0 to 100:  total = average(read, result, impact, consequences) x difficulty multiplier (0.80 to 1.20)
+   The grade, 0 to 100:  total = average(read, result, impact, consequences) x difficulty multiplier (1.00 to 1.20)
      read          the decision charting records (threw to a read, threw it away, took a sack), never a judgement of
                    the throw; averaged with the owner's film grade when build/film-grades.csv has one
      result        expected points added: 50 is break-even, +2 points or more is 100, -2 or worse is 0
      impact        share of what was riding on the snap that the play took or gave back, in win probability
      consequences  what followed: how the drive ended (60%) and how the game ended (40%)
-     difficulty    how hard the snap was against every other graded snap of the season: the throw (completion probability),
-                   the spot (how often quarterbacks win it), the defense (its rank for that kind of down) and the rush
+     difficulty    only ever adds: up to 12% for what he was up against (the spot, the defense's rank for that kind of
+                   down, the rush), counted on every snap, and up to 8% for completing a hard throw (its completion
+                   probability), counted only when the pass is caught. Both are placed against the season's snaps.
    A first down by penalty is a first down: the flag is recorded on the card as a fact and nothing is taken off for it. */
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), B = require('./brady.js');
 const NUM = ['week', 'qtr', 'down', 'ydstogo', 'yardline_100', 'game_seconds_remaining', 'score_differential', 'wp', 'wpa', 'epa', 'home_wp', 'fixed_drive', 'home_score', 'away_score', 'pass', 'rush', 'qb_dropback', 'qb_kneel', 'qb_spike', 'qb_scramble', 'two_point_attempt', 'complete_pass', 'incomplete_pass', 'interception', 'sack', 'yards_gained', 'air_yards', 'yards_after_catch', 'xyac_mean_yardage', 'cp', 'qb_hit', 'shotgun', 'first_down', 'touchdown', 'pass_touchdown', 'rush_touchdown', 'fumble_lost', 'third_down_converted', 'third_down_failed', 'penalty', 'penalty_yards'];
@@ -23,6 +24,8 @@ const STR = ['game_id', 'play_id', 'season_type', 'home_team', 'away_team', 'pos
 const num = x => (x === undefined || x === '' || x === 'NA' ? null : +x), str = x => (x === undefined || x === 'NA' ? '' : x);
 const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v)), r1 = x => Math.round(x * 10) / 10, r3 = x => Math.round(x * 1000) / 1000;
 const when = (qtr, gsr) => { const s = qtr >= 5 ? gsr : gsr - (4 - qtr) * 900; return (qtr >= 5 ? 'OT ' : 'Q' + qtr + ' ') + Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); };
+// difficulty adds up to 12% for what he was up against and up to 8% for completing a hard throw: never less than the grade itself
+const UP = 0.12, TH = 0.08;
 const DRIVE_END = { Touchdown: 100, 'Field goal': 75, 'Missed field goal': 30, Punt: 25, 'End of half': 20, 'End of game': 20, 'Turnover on downs': 10, Turnover: 0, 'Opp touchdown': 0, Safety: 0 };
 // The read, from charting alone: [score, why]. null when the snap was not charted.
 // Charting records which decision he made, not whether it was the right one, so the score moves only on the decision:
@@ -88,22 +91,32 @@ async function seasonCards(season, h) {
     if (p.interception === 1 && p.interception_player_name) c.ib = p.interception_player_name;
     // a flag enforced on top of a play that stood, as recorded: which side, what for, how many yards
     if (p.penalty === 1 && p.penalty_type && (p.penalty_team === p.defteam || p.penalty_team === p.posteam)) c.pen = [p.penalty_team === p.defteam ? 1 : 0, p.penalty_type, p.penalty_yards || 0];
-    // how hard: the throw, the spot, the defense for this kind of down, the rush
-    const T = c.cp === null ? null : 1 - c.cp / 100, S = 1 - c.x / 100, dr = c.dn >= 3 && c.yl <= 20 ? (c.df.third + c.df.rz) / 2 : c.dn >= 3 ? c.df.third : c.yl <= 20 ? c.df.rz : c.df.pass, O = (NT + 1 - dr) / NT;
-    const R = c.k === 'sack' || c.pr.hit || c.pr.press === 1 ? 1 : (F && (F.blitz > 0 || F.oop)) ? 0.6 : 0; c.raw = T === null ? 0.35 * S + 0.35 * O + 0.3 * R : 0.4 * T + 0.2 * S + 0.25 * O + 0.15 * R;
+    // How hard the snap was. Difficulty only ever adds to a grade, and it has two parts.
+    //   up against  counted on every snap: the spot (how rarely quarterbacks win that down, distance, field position and game
+    //               state), the defense's rank for that kind of down, and the rush (the defense got home with a hit, a
+    //               pressure or a sack that was not charted as his fault, or it sent extra rushers)
+    //   the throw   counted only when the pass was completed: one minus its completion probability
+    // So the throw he chose can never take points off (an easy completion keeps its full grade), and a throw that was not
+    // completed earns nothing for having been hard (a deep ball that falls incomplete is not propped up).
+    const S = 1 - c.x / 100, dr = c.dn >= 3 && c.yl <= 20 ? (c.df.third + c.df.rz) / 2 : c.dn >= 3 ? c.df.third : c.yl <= 20 ? c.df.rz : c.df.pass, O = (NT + 1 - dr) / NT;
+    const R = c.k === 'sack' && F && F.qfs ? 0 : c.k === 'sack' || c.pr.hit || c.pr.press === 1 ? 1 : F && F.blitz > 0 ? 0.6 : 0;   // a sack charted as his fault is not a rush he was up against
+    c.rawUp = 0.35 * S + 0.35 * O + 0.3 * R; c.rawTh = c.k === 'pass' && c.cmp === 1 && c.cp !== null ? 1 - c.cp / 100 : null;
     // the snap this one led to: the offense's next down and distance on the same drive
     for (let j = pi + 1; j < plays.length && j < pi + 12; j++) { const q = plays[j]; if (q.game_id !== p.game_id) break; if (q.down === null || !q.posteam) continue; if (q.posteam === p.posteam && q.fixed_drive === p.fixed_drive) c.nx = [q.down, q.ydstogo, q.yardline_100]; break; }
     cards.push(c);
   }
-  const sorted = cards.map(c => c.raw).sort((a, b) => a - b), pctOf = v => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < v) lo = m + 1; else hi = m; } return Math.round(100 * lo / Math.max(1, sorted.length - 1)); };
+  // each part is placed against the season: what he was up against among every graded snap, the throw among completed passes
+  const place = vals => { const srt = vals.slice().sort((a, b) => a - b); return v => { let lo = 0, hi = srt.length; while (lo < hi) { const m = (lo + hi) >> 1; if (srt[m] < v) lo = m + 1; else hi = m; } return lo / Math.max(1, srt.length - 1); }; };
+  const upOf = place(cards.map(c => c.rawUp)), thOf = place(cards.filter(c => c.rawTh !== null).map(c => c.rawTh));
   const teams = {};
   for (const d of D.values()) { if (!B.mustHave(d, LV.bar) || !d.by) continue; d.qbid = B.credit(d.by); }
   for (const c of cards) { const d = c.dv, f = fin[d.game], side = d.side, mine = side ? f[1] : f[2], theirs = side ? f[2] : f[1], gw = mine > theirs ? 100 : mine < theirs ? 0 : 50;
-    const fl = film[d.game + '|' + c.i] || null, rs = readScore(c), g = { read: rs[0], why: rs[1], film: fl ? fl.g : null, note: fl ? fl.n : '', result: Math.round(clamp(50 + 25 * c.epa)), impact: Math.round(clamp(50 + 50 * (c.wpa * 100) / Math.max(1, c.gap))), cons: Math.round(0.6 * (DRIVE_END[d.res] === undefined ? 20 : DRIVE_END[d.res]) + 0.4 * gw), diff: clamp(pctOf(c.raw)) };
-    g.mult = Math.round((0.8 + 0.4 * g.diff / 100) * 100) / 100; g.total = total(g); c.g = g;
+    const fl = film[d.game + '|' + c.i] || null, rs = readScore(c), g = { read: rs[0], why: rs[1], film: fl ? fl.g : null, note: fl ? fl.n : '', result: Math.round(clamp(50 + 25 * c.epa)), impact: Math.round(clamp(50 + 50 * (c.wpa * 100) / Math.max(1, c.gap))), cons: Math.round(0.6 * (DRIVE_END[d.res] === undefined ? 20 : DRIVE_END[d.res]) + 0.4 * gw) };
+    // up: points added, in percent, for what he was up against (0 to 12); th: for completing a hard throw (0 to 8); diff: the share of the full 20 he earned
+    const up = UP * upOf(c.rawUp), th = c.rawTh === null ? 0 : TH * thOf(c.rawTh); g.up = r1(100 * up); g.th = r1(100 * th); g.mult = Math.round((1 + up + th) * 100) / 100; g.diff = Math.round(clamp(100 * (g.mult - 1) / (UP + TH))); g.total = total(g); c.g = g;
     const tm = d.p0.posteam, T = teams[tm] || (teams[tm] = { season, team: tm, timed: !!part, charted: !!ftn, lg, drives: {} }), k = d.game + '|' + d.drive;
     const dc = T.drives[k] || (T.drives[k] = { key: d.p0.week + '|' + when(d.qtr, d.gsr), gid: d.game, w: d.p0.week, opp: d.p0.defteam, home: side, t: when(d.qtr, d.gsr), q0: d.qtr, gsr: d.gsr, sd: d.sd, cost: Math.round(100 * d.cost), res: d.res, pts: B.scored(d.res) ? 1 : 0, qb: name[d.qbid] || '', fin: [mine, theirs], snaps: [] });
-    delete c.dv; delete c.raw; delete c.pid; dc.snaps.push(c); }
+    delete c.dv; delete c.rawUp; delete c.rawTh; delete c.pid; dc.snaps.push(c); }
   for (const t in teams) { const ord = d => d.q0 >= 5 ? 10000 - d.gsr : 3600 - d.gsr, list = Object.values(teams[t].drives).sort((a, b) => a.w - b.w || ord(a) - ord(b)); for (const d of list) { const w = d.snaps.reduce((a, c) => a + c.sh, 0); d.grade = w ? Math.round(d.snaps.reduce((a, c) => a + c.sh * c.g.total, 0) / w) : null; delete d.gsr; delete d.q0; } teams[t].drives = list; }
   return { season, teams, cards: cards.length, timed: !!part, charted: !!ftn, films: Object.keys(film).length };
 }
