@@ -1,1 +1,5 @@
 public/
+
+# raw scoring-play files and page caches are read locally, never committed
+nfl_scoring_plays*.csv
+pfr_cache/
