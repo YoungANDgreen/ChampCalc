@@ -1,10 +1,13 @@
-/* Brady Reps: quarterback snaps on drives the offense has to have.
-   The lens: the offense is tied or behind by up to two scores, so a score wins the game, takes the lead or gets back within one score.
-   The bar: what an empty drive costs. For the spot where a drive starts (win probability and clock), how much of the team's chance to
-   win is gone, on average, when the drive ends without points. A drive counts when that cost is at least what 95% of real
-   fourth-quarter comeback chances carry. Every quarterback snap on a drive that counts is a rep.
-   Shared by the site build (build/verse.js) and by build/brady-history.js, which estimates the tables from every completed season
-   since 1999. Nothing in here looks at what happened on the snap. */
+/* Brady Drives, and the hinge snaps inside them.
+   A must-have drive: the offense is tied or behind by up to two scores, the game is in doubt, and an empty drive would cost
+   at least what 95% of real fourth-quarter comeback chances cost (the share of the team's chance to win that is gone, on
+   average, when a drive from that win probability and clock ends without points). The drive is the rep: it is won when it
+   ends in points, and it belongs to the quarterback who took the most snaps on it.
+   A hinge snap: a quarterback snap on a must-have drive with at least as much of the team's remaining chance to win riding
+   on that one play as 95% of third and fourth downs on fourth-quarter comeback drives carry. What rides on a snap is the gap
+   between the win probability after winning it and after losing it, as a share of the win probability before it.
+   Shared by the site build (build/verse.js) and by build/brady-history.js, which estimates the tables from every completed
+   season since 1999. Nothing that decides what counts looks at what happened on the play. */
 const LIVE = [0.05, 0.95];             // both teams hold at least a 1-in-20 chance
 const DIMS = [9, 15, 4, 4, 5];         // win probability, clock, down, distance, field position
 const SIZE = DIMS.reduce((a, b) => a * b, 1);
@@ -31,7 +34,7 @@ const scored = res => res === 'Touchdown' || res === 'Field goal';
 // share of the team's chance to win that an empty drive takes away; mf is the average move in log-odds on drives without points
 const costOf = (wp0, mf) => 1 - 1 / (1 + Math.exp(-(logit(clip(wp0, 0.01, 0.99)) + mf))) / wp0;
 /* Feed every play of a season in order; get back one entry per drive, keyed game|side|drive (side 1 = home):
-   where it started (the offense's win probability, clock, score), how it ended, and the offense's win probability
+   where it started (the offense's win probability, clock, score, and yardline of the first snap), how it ended, and the offense's win probability
    when the next drive began (the final result if the game ended). */
 function tracker() {
   const out = new Map(); let gid = null, home = null, fin = 0.5, cur = null, pend = null;
@@ -41,17 +44,27 @@ function tracker() {
       if (p.game_id !== gid) { for (const d of [pend, cur]) if (d) settle(d, fin); pend = cur = null; gid = p.game_id; home = p.home_team; fin = p.home_score === null || p.away_score === null || p.home_score === p.away_score ? 0.5 : p.home_score > p.away_score ? 1 : 0; }
       if (!p.posteam || p.fixed_drive === null || p.fixed_drive === undefined) return;
       const side = p.posteam === home ? 1 : 0;
-      if (cur && cur.drive === p.fixed_drive && cur.side === side) return;
+      if (cur && cur.drive === p.fixed_drive && cur.side === side) { if (cur.yl === null && p.down >= 1 && p.yardline_100 !== null && p.yardline_100 !== undefined) cur.yl = p.yardline_100; return; }
       if (cur) { if (pend) settle(pend, fin); pend = cur; cur = null; }           // the drive is over; it settles when the next one has a win probability
       if (p.home_wp === null || p.home_wp === undefined) return;
       if (pend) { settle(pend, p.home_wp); pend = null; }
-      cur = { game: gid, side, drive: p.fixed_drive, wp0: side ? p.home_wp : 1 - p.home_wp, gsr: p.game_seconds_remaining, qtr: p.qtr, sd: p.score_differential, res: p.fixed_drive_result || '', wp1: null };
+      cur = { game: gid, side, drive: p.fixed_drive, wp0: side ? p.home_wp : 1 - p.home_wp, gsr: p.game_seconds_remaining, qtr: p.qtr, sd: p.score_differential, res: p.fixed_drive_result || '', wp1: null, yl: p.down >= 1 && p.yardline_100 !== null && p.yardline_100 !== undefined ? p.yardline_100 : null };
       out.set(gid + '|' + side + '|' + p.fixed_drive, cur);
     },
     end() { for (const d of [pend, cur]) if (d) settle(d, fin); pend = cur = null; return out; }
   };
 }
-// ---- what is kept for each quarterback: two blocks (before the 4th quarter, then the 4th quarter and overtime) and three bands by cost ----
+// ---- drives as reps ----
+const mustHave = (d, bar) => !!d && d.cost !== undefined && d.cost >= bar && needs(d.sd) && isLive(d.wp0);
+// what a must-have drive is expected to do, by where its first snap was and how much clock was left: before the 4th quarter,
+// the 4th quarter with more than 5:00 left, the last 5:00 and overtime
+const DEXP = 15, sCell = d => fBin(d.yl === null || d.yl === undefined ? 75 : d.yl) * 3 + (d.qtr >= 5 || (d.qtr === 4 && d.gsr <= 300) ? 2 : d.qtr === 4 ? 1 : 0);
+// the quarterback a drive belongs to: the one with the most snaps on it
+const credit = by => { let best = null; for (const k in by) if (best === null || by[k] > by[best]) best = k; return best; };
+// ---- snaps ----
+// what rides on a snap: win probability after winning it minus after losing it (up and dn are the average moves in log-odds)
+const stake = (wp, up, dn) => { const l = logit(clip(wp, 0.01, 0.99)), ws = 1 / (1 + Math.exp(-(l + up))), wf = 1 / (1 + Math.exp(-(l + dn))); return { gap: ws - wf, share: (ws - wf) / wp }; };
+// ---- what is kept for each quarterback season: the drive record, then one block for hinge snaps and one for every snap on a must-have drive ----
 const BLOCK = 14;   // reps, won, expected, EPA, WPA, completions, attempts, passing yards, passing TD, interceptions, sacks, rushing yards, rushing TD, fumbles lost
 const tally = (b, o, p, ok, e) => { b[o]++; b[o + 1] += ok; b[o + 2] += e; b[o + 3] += p.epa; b[o + 4] += p.wpa;
   const thrown = p.complete_pass === 1 || p.incomplete_pass === 1 || p.interception === 1;
@@ -59,8 +72,7 @@ const tally = (b, o, p, ok, e) => { b[o]++; b[o + 1] += ok; b[o + 2] += e; b[o +
   b[o + 8] += p.pass_touchdown === 1 ? 1 : 0; b[o + 9] += p.interception === 1 ? 1 : 0; b[o + 10] += p.sack === 1 ? 1 : 0;
   if (!thrown && p.sack !== 1 && p.rushing_yards !== null && p.rushing_yards !== undefined) { b[o + 11] += p.rushing_yards; b[o + 12] += p.rush_touchdown === 1 ? 1 : 0; }
   b[o + 13] += p.fumble_lost === 1 ? 1 : 0; };
-const bandOf = cost => cost < 0.3 ? 0 : cost < 0.5 ? 1 : 2;
-const ROW = 2 * BLOCK + 9, r1 = x => Math.round(x * 10) / 10;
+const DR = 4, ROW = DR + 2 * BLOCK, r1 = x => Math.round(x * 10) / 10;   // drives, drives ending in points, expected, touchdowns; then the two blocks
 // stored rounding: expected and EPA to a tenth, WPA to a hundredth, counts as they are
-const round = b => b.map((v, i) => i === 4 || i === BLOCK + 4 ? Math.round(v * 100) / 100 : i === 2 || i === 3 || i === BLOCK + 2 || i === BLOCK + 3 || (i >= 2 * BLOCK && (i - 2 * BLOCK) % 3 === 2) ? r1(v) : v);
-module.exports = { LIVE, DIMS, SIZE, TLAB, clip, logit, wBin, tBin, dBin, fBin, isLive, cellOf, parentOf, swing, gradable, NEED, DSIZE, dCell, needs, scored, costOf, tracker, BLOCK, ROW, tally, bandOf, round };
+const round = b => b.map((v, i) => { if (i < DR) return i === 2 ? r1(v) : v; const j = (i - DR) % BLOCK; return j === 4 ? Math.round(v * 100) / 100 : j === 2 || j === 3 ? r1(v) : v; });
+module.exports = { LIVE, DIMS, SIZE, TLAB, clip, logit, wBin, tBin, dBin, fBin, isLive, cellOf, parentOf, swing, gradable, NEED, DSIZE, dCell, needs, scored, costOf, tracker, mustHave, DEXP, sCell, credit, stake, BLOCK, DR, ROW, tally, round };
