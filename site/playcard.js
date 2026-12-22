@@ -129,7 +129,7 @@
     if (id === 'catch') { const df = c.df, dk = c.dn >= 3 ? ord(df.third) + ' on third down' : c.yl <= 20 ? ord(df.rz) + ' in the red zone' : ord(df.pass) + ' against the pass';
       lines.push(`<b>${c.int ? 'Intercepted' + (c.ib ? ' by ' + esc(c.ib) : '') : (c.cmp ? (f.con ? 'Contested catch' : 'Caught') : f.drop ? 'Dropped' : f.ta ? 'Thrown away' : 'Incomplete') + (c.rc ? ' · ' + esc(c.rc) : '')}</b>`);
       lines.push([`Difficulty ${g.diff}`, has(c.cp) ? c.cp + '% completion probability' : '', `${esc(S.name(df.t))} ${dk}`, pr.hit === 1 ? 'hit as he threw' : pr.press === 1 ? 'under pressure' : ''].filter(Boolean).join(' · '));
-      lines.push([c.int && c.rc ? 'meant for ' + esc(c.rc) : '', f.ta ? '' : READ[f.read] || '', c.f && !f.ta ? (f.cat ? 'catchable ball' : c.cmp ? '' : 'not charted as catchable') : '', f.cre ? 'receiver made the play' : ''].filter(Boolean).join(' · '));
+      lines.push([c.int && c.rc ? 'meant for ' + esc(c.rc) : '', f.ta ? '' : READ[f.read] || '', f.cre ? 'receiver made the play' : ''].filter(Boolean).join(' · '));
       lines.push(has(ng.sep) ? `${NG}${esc(rc)}: ${ng.sep.toFixed(1)} yards of separation this game${has(lg.sep) ? `, league ${lg.sep.toFixed(1)}` : ''}` : ''); }
     if (id === 'yac') lines.push(`<b>+${c.yac} after the catch</b>`, has(c.xyac) ? `Expected from that spot: ${c.xyac.toFixed(1)}` : '', has(ng.yx) ? `${NG}${esc(rc)} this game: ${sg(ng.yx)} a catch over expected` : '');
     if (id === 'run') lines.push(`<b>${c.k === 'scramble' ? 'Scramble' : 'Quarterback run'}</b>`, (c.yds > 0 ? '+' : '') + yd(c.yds || 0));

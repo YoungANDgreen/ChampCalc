@@ -3,14 +3,14 @@
    these facts (where the ball was snapped and thrown, who rushed, what was recorded) and says so.
    Sources, all through nflverse:
      play-by-play           the play, air yards, completion probability, recorded quarterback hits and sacks, flags
-     FTN charting (2022 on) hash, alignment, box and rush counts, blitzers, which read was thrown, catchable, throwaway
+     FTN charting (2022 on) hash, alignment, box and rush counts, blitzers, which read was thrown, throwaway
      participation file     time to throw, pressure, route, coverage and personnel on every play, from FTN Data
                             (CC BY-SA 4.0, credit "FTN Data via nflverse"). A season's file is published after that
                             season ends, so the current season has none of it until then
      Next Gen Stats         game averages for the passer and the receiver, and the league's season averages beside them
    The grade, 0 to 100:  total = average(read, result, impact, consequences) x difficulty multiplier (0.80 to 1.20)
-     read          what the charting says about the decision and the throw, with nothing taken off for the kind of read
-                   or for hypotheticals; averaged with the owner's film grade when build/film-grades.csv has one
+     read          the decision charting records (threw to a read, threw it away, took a sack), never a judgement of
+                   the throw; averaged with the owner's film grade when build/film-grades.csv has one
      result        expected points added: 50 is break-even, +2 points or more is 100, -2 or worse is 0
      impact        share of what was riding on the snap that the play took or gave back, in win probability
      consequences  what followed: how the drive ended (60%) and how the game ended (40%)
@@ -25,20 +25,19 @@ const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v)), r1 = x => Math
 const when = (qtr, gsr) => { const s = qtr >= 5 ? gsr : gsr - (4 - qtr) * 900; return (qtr >= 5 ? 'OT ' : 'Q' + qtr + ' ') + Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'); };
 const DRIVE_END = { Touchdown: 100, 'Field goal': 75, 'Missed field goal': 30, Punt: 25, 'End of half': 20, 'End of game': 20, 'Turnover on downs': 10, Turnover: 0, 'Opp touchdown': 0, Safety: 0 };
 // The read, from charting alone: [score, why]. null when the snap was not charted.
-// The score moves only on what the charters recorded about the decision and the throw itself: whose fault a sack was, whether
-// the ball was catchable, whether he worked past his first option or made a play off schedule. It takes nothing off for the
-// kind of read a throw went to (a checkdown grades like a first read), for where the ball landed against the sticks, for a
-// judgement that a ball might have been intercepted, or for being intercepted. What a play cost is scored in result, impact
-// and consequences, and the owner's film grade is where a wrong read is marked down.
-const READ = { 1: 'First read', 2: 'Second read', DES: 'Designed throw', CHK: 'Checkdown', SD: 'Scramble drill' };
+// Charting records which decision he made, not whether it was the right one, so the score moves only on the decision:
+// throwing to a read (75) beats throwing it away (50 to 55), which beats a sack (50, or 15 when it is charted as his fault);
+// working to a second read or making a throw off schedule earns 80. Nothing is taken off for the kind of read (a checkdown
+// grades like a first read), for where the ball landed against the sticks, or for being intercepted, and the charters'
+// "catchable" and "interception-worthy" calls are not used at all. What a play gained or cost is scored in result, impact
+// and consequences; whether the read was right is the owner's film grade.
+const READ = { 1: 'Threw to his first read.', 2: 'Worked to his second read.', DES: 'Designed throw.', CHK: 'Took the checkdown.', SD: 'Scramble drill: extended the play and threw.' };
 function readScore(c) {
   const f = c.f; if (!f) return [null, 'This snap has not been charted yet.'];
   if (c.k === 'sack') return f.qfs ? [15, 'Sack charted as the quarterback\'s fault.'] : [50, 'Sack not charged to the quarterback.'];
   if (c.k === 'run' || c.k === 'scramble') return [50 + (c.fd || c.td ? 20 : c.epa > 0 ? 10 : 0), (c.k === 'scramble' ? 'Scramble' : 'Quarterback run') + (c.td ? ' for the touchdown.' : c.fd ? ' that moved the chains.' : c.epa > 0 ? ' that gained ground.' : '.')];
   if (f.ta) return c.dn === 4 ? [20, 'Thrown away on fourth down.'] : (c.pr.hit || c.pr.press || f.oop) ? [55, 'Thrown away under the rush; no negative play.'] : [50, 'Thrown away; no negative play.'];
-  const on = f.cat || c.cmp, rd = READ[f.read] || 'Throw'; let s, why;
-  if (f.read === 'SD') { s = on ? 80 : 45; why = on ? 'Scramble drill: extended the play and put a catchable ball on a receiver.' : 'Scramble drill, ball not charted as catchable.'; }
-  else { s = on ? (f.read === '2' ? 80 : 75) : 35; why = rd + (on ? ', catchable ball.' : ', ball not charted as catchable.'); }
+  let s = f.read === '2' || f.read === 'SD' ? 80 : 75, why = READ[f.read] || 'Threw it; the read was not charted.';
   if (f.blitz > 0 && c.epa > 0) { s += 5; why += ' Beat the blitz.'; }
   return [clamp(s), why];
 }
@@ -57,7 +56,7 @@ async function seasonCards(season, h) {
   const plays = []; csv(zlib.gunzipSync(gz).toString('utf8'), get => { const st = get('season_type'); if (st !== 'REG' || get('home_score') === '' || get('home_score') === 'NA') return; const p = {}; for (const k of NUM) p[k] = num(get(k)); for (const k of STR) p[k] = str(get(k)); B.tdFloor(p, B.scoredBy(p.touchdown, get('td_team'), p.posteam, p.defteam)); p.posteam = p.posteam ? A(p.posteam) : ''; p.defteam = p.defteam ? A(p.defteam) : ''; p.home_team = A(p.home_team); p.away_team = A(p.away_team); p.penalty_team = p.penalty_team ? A(p.penalty_team) : ''; plays.push(p); });
   if (plays.length < 2000) throw new Error('play-by-play too small for play cards');
   // charting, per-play timing and pressure, and Next Gen Stats by game: each one optional
-  const ftn = await opt(async () => { const b = await getBuf(`${REL}/ftn_charting/ftn_charting_${season}.csv`); if (!b) return null; const M = new Map(), t = k => k === 'TRUE' ? 1 : 0; csv(b.toString('utf8'), get => { M.set(get('nflverse_game_id') + '|' + get('nflverse_play_id'), { hash: str(get('starting_hash')), qbl: str(get('qb_location')), bf: num(get('n_offense_backfield')), box: num(get('n_defense_box')), rush: num(get('n_pass_rushers')), blitz: num(get('n_blitzers')) || 0, mot: t(get('is_motion')), pa: t(get('is_play_action')), rpo: t(get('is_rpo')), scr: t(get('is_screen_pass')), oop: t(get('is_qb_out_of_pocket')), read: str(get('read_thrown')), cat: t(get('is_catchable_ball')), con: t(get('is_contested_ball')), cre: t(get('is_created_reception')), drop: t(get('is_drop')), ta: t(get('is_throw_away')), qfs: t(get('is_qb_fault_sack')) }); }); return M.size ? M : null; });
+  const ftn = await opt(async () => { const b = await getBuf(`${REL}/ftn_charting/ftn_charting_${season}.csv`); if (!b) return null; const M = new Map(), t = k => k === 'TRUE' ? 1 : 0; csv(b.toString('utf8'), get => { M.set(get('nflverse_game_id') + '|' + get('nflverse_play_id'), { hash: str(get('starting_hash')), qbl: str(get('qb_location')), bf: num(get('n_offense_backfield')), box: num(get('n_defense_box')), rush: num(get('n_pass_rushers')), blitz: num(get('n_blitzers')) || 0, mot: t(get('is_motion')), pa: t(get('is_play_action')), rpo: t(get('is_rpo')), scr: t(get('is_screen_pass')), oop: t(get('is_qb_out_of_pocket')), read: str(get('read_thrown')), con: t(get('is_contested_ball')), cre: t(get('is_created_reception')), drop: t(get('is_drop')), ta: t(get('is_throw_away')), qfs: t(get('is_qb_fault_sack')) }); }); return M.size ? M : null; });
   const part = await opt(async () => { const b = await getBuf(`${REL}/pbp_participation/pbp_participation_${season}.csv`); if (!b || b.length < 100000) return null; const M = new Map(); csv(b.toString('utf8'), get => { const ttt = num(get('time_to_throw')), wp = get('was_pressure'), route = str(get('route')), cov = str(get('defense_coverage_type')); if (ttt === null && wp !== 'TRUE' && wp !== 'FALSE' && !route && !cov && !get('offense_formation')) return; M.set(get('nflverse_game_id') + '|' + get('play_id'), { ttt, press: wp === 'TRUE' ? 1 : wp === 'FALSE' ? 0 : null, route, cov, mz: str(get('defense_man_zone_type')), form: str(get('offense_formation')), box: num(get('defenders_in_box')), rush: num(get('number_of_pass_rushers')), pers: pers(str(get('offense_personnel'))), dbs: dbs(str(get('defense_personnel'))) }); }); return M.size ? M : null; });
   const LG = {}, lgAdd = (k, v, w) => { if (v === null || !w) return; const o = LG[k] || (LG[k] = [0, 0]); o[0] += v * w; o[1] += w; };
   const ngs = async (file, wt, pick) => opt(async () => { const z = await getBuf(`${REL}/nextgen_stats/${file}.csv.gz`); if (!z) return null; const M = {}; csv(zlib.gunzipSync(z).toString('utf8'), get => { if (+get('season') !== season || get('season_type') !== 'REG' || get('week') === '0') return; const w = num(get(wt)) || 0, o = pick(k => { const v = num(get(k)); return v === null ? null : Math.round(v * 100) / 100; }); for (const k in o) lgAdd(k, o[k], w); M[get('player_gsis_id') + '|' + get('week')] = o; }); return M; });
