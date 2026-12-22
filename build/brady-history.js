@@ -20,6 +20,7 @@ const BLOCK = B.BLOCK;
       const st = get('season_type'); if (st !== 'REG' && st !== 'POST') return;
       const p = { season: y, type: st === 'POST' ? 1 : 0, game_id: get('game_id'), play_type: get('play_type'), posteam: get('posteam'), defteam: get('defteam'), home_team: get('home_team'), fixed_drive_result: get('fixed_drive_result') };
       for (const c of COLS) p[c] = num(get(c));
+      B.tdFloor(p, B.scoredBy(num(get('touchdown')), get('td_team'), p.posteam, p.defteam));
       if (p.posteam === 'NA' || p.posteam === '') p.posteam = null;
       tr.push(p);
       if (!p.posteam || !B.gradable(p)) return;

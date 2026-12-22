@@ -65,12 +65,13 @@ function oppAdjust(plays, qbs) {
 const CHART = ['Play action', 'Blitzed', 'Out of the pocket', 'No huddle'];
 async function charting(season, h) {
   const b = await h.getBuf(`${h.REL}/ftn_charting/ftn_charting_${season}.csv`); if (!b) return null; const M = new Map(); let week = 0;
-  h.csv(b.toString('utf8'), get => { const f = k => get(k) === 'TRUE' ? 1 : 0; M.set(get('nflverse_game_id') + '|' + get('nflverse_play_id'), f('is_play_action') | ((+get('n_blitzers') || 0) > 0 ? 2 : 0) | (f('is_qb_out_of_pocket') << 2) | (f('is_no_huddle') << 3) | (f('is_interception_worthy') << 4) | (f('is_drop') << 5) | (f('is_throw_away') << 6)); week = Math.max(week, +get('week') || 0); });
+  h.csv(b.toString('utf8'), get => { const f = k => get(k) === 'TRUE' ? 1 : 0; M.set(get('nflverse_game_id') + '|' + get('nflverse_play_id'), f('is_play_action') | ((+get('n_blitzers') || 0) > 0 ? 2 : 0) | (f('is_qb_out_of_pocket') << 2) | (f('is_no_huddle') << 3) | (f('is_drop') << 4) | (f('is_throw_away') << 5)); week = Math.max(week, +get('week') || 0); });
   return M.size ? { M, week } : null;
 }
-// per quarterback: charted reps, won, then reps and won for each of CHART, then interception-worthy throws, drops by his receivers, throwaways
-const CH_LEN = 2 + 2 * CHART.length + 3;
-const chartTally = (a, bits, ok) => { a[0]++; a[1] += ok; for (let i = 0; i < CHART.length; i++) if (bits & (1 << i)) { a[2 + 2 * i]++; a[3 + 2 * i] += ok; } const o = 2 + 2 * CHART.length; if (bits & 16) a[o]++; if (bits & 32) a[o + 1]++; if (bits & 64) a[o + 2]++; };
+// per quarterback: charted reps, won, then reps and won for each of CHART, then drops by his receivers and throwaways.
+// The charters' "interception-worthy" call is left out: it is a judgement about what might have happened, not a record of what did.
+const CH_LEN = 2 + 2 * CHART.length + 2;
+const chartTally = (a, bits, ok) => { a[0]++; a[1] += ok; for (let i = 0; i < CHART.length; i++) if (bits & (1 << i)) { a[2 + 2 * i]++; a[3 + 2 * i] += ok; } const o = 2 + 2 * CHART.length; if (bits & 16) a[o]++; if (bits & 32) a[o + 1]++; };
 
 // ---- Next Gen Stats season lines for passers: time to throw, intended air yards, tight-window rate, air yards to the sticks ----
 async function nextgen(season, h) {

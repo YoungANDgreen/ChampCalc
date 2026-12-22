@@ -23,6 +23,12 @@ const cellOf = (wp, gsr, qtr, down, togo, yl) => (((wBin(wp) * 15 + tBin(gsr, qt
 const parentOf = c => Math.floor(c / 20);     // win probability x clock x down
 // how far the play moved the odds of winning, in log-odds, from the offense's side
 const swing = (wp, wpa) => logit(clip(wp + wpa, 0.01, 0.99)) - logit(clip(wp, 0.01, 0.99));
+// No touchdown costs the team that scored it win probability. The model's number for first and goal at the one sits a
+// shade above its own number for the kickoff that follows the score, so about 7 touchdowns in 100 come out of it as a small
+// loss (2,372 of 34,785 since 1999, the worst 10.8 points). Wherever a play is read, those are set to no movement.
+// scored: 1 the team with the ball, -1 the defense, 0 no touchdown. The model's own number is kept in wpa0.
+const scoredBy = (touchdown, tdTeam, posteam, defteam) => touchdown !== 1 || !tdTeam || tdTeam === 'NA' ? 0 : tdTeam === posteam ? 1 : tdTeam === defteam ? -1 : 0;
+const tdFloor = (p, scored) => { if (scored && p.wpa !== null && p.wpa !== undefined && ((scored > 0 && p.wpa < 0) || (scored < 0 && p.wpa > 0))) { p.wpa0 = p.wpa; p.wpa = 0; } return p; };
 // a snap that can be graded as the quarterback's: a real down, not wiped out by a penalty, not a kneel, spike or two-point try
 const gradable = p => p.down >= 1 && p.down <= 4 && p.play_type !== 'no_play' && p.qb_kneel !== 1 && p.qb_spike !== 1 && p.two_point_attempt !== 1 && p.wp !== null && p.wpa !== null && p.epa !== null && p.yardline_100 !== null && p.game_seconds_remaining !== null && p.ydstogo !== null;
 // ---- drives ----
@@ -75,4 +81,4 @@ const tally = (b, o, p, ok, e) => { b[o]++; b[o + 1] += ok; b[o + 2] += e; b[o +
 const DR = 4, ROW = DR + 2 * BLOCK, r1 = x => Math.round(x * 10) / 10;   // drives, drives ending in points, expected, touchdowns; then the two blocks
 // stored rounding: expected and EPA to a tenth, WPA to a hundredth, counts as they are
 const round = b => b.map((v, i) => { if (i < DR) return i === 2 ? r1(v) : v; const j = (i - DR) % BLOCK; return j === 4 ? Math.round(v * 100) / 100 : j === 2 || j === 3 ? r1(v) : v; });
-module.exports = { LIVE, DIMS, SIZE, TLAB, clip, logit, wBin, tBin, dBin, fBin, isLive, cellOf, parentOf, swing, gradable, NEED, DSIZE, dCell, needs, scored, costOf, tracker, mustHave, DEXP, sCell, credit, stake, BLOCK, DR, ROW, tally, round };
+module.exports = { LIVE, DIMS, SIZE, TLAB, clip, logit, wBin, tBin, dBin, fBin, isLive, cellOf, parentOf, swing, scoredBy, tdFloor, gradable, NEED, DSIZE, dCell, needs, scored, costOf, tracker, mustHave, DEXP, sCell, credit, stake, BLOCK, DR, ROW, tally, round };
