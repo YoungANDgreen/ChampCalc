@@ -17,7 +17,10 @@
      difficulty    only ever adds: up to 12% for what he was up against (the spot, the defense's rank for that kind of
                    down, the rush), counted on every snap, and up to 8% for completing a hard throw (its completion
                    probability), counted only when the pass is caught. Both are placed against the season's snaps.
-   A first down by penalty is a first down: the flag is recorded on the card as a fact and nothing is taken off for it. */
+   A first down by penalty is a first down: the flag is recorded on the card as a fact and nothing is taken off for it.
+   A turnover that was not the quarterback's (build/brady.js) counts against nothing of his: the snap a teammate turned over
+   is shown without a grade, and on a drive that ended on someone else's turnover the earlier snaps are graded on read,
+   result and impact alone, because how that drive ended says nothing about him. */
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), B = require('./brady.js');
 const NUM = ['week', 'qtr', 'down', 'ydstogo', 'yardline_100', 'game_seconds_remaining', 'score_differential', 'wp', 'wpa', 'epa', 'home_wp', 'fixed_drive', 'home_score', 'away_score', 'pass', 'rush', 'qb_dropback', 'qb_kneel', 'qb_spike', 'qb_scramble', 'two_point_attempt', 'complete_pass', 'incomplete_pass', 'interception', 'sack', 'yards_gained', 'air_yards', 'yards_after_catch', 'xyac_mean_yardage', 'cp', 'qb_hit', 'shotgun', 'first_down', 'touchdown', 'pass_touchdown', 'rush_touchdown', 'fumble_lost', 'third_down_converted', 'third_down_failed', 'penalty', 'penalty_yards'];
 const STR = ['game_id', 'play_id', 'season_type', 'home_team', 'away_team', 'posteam', 'defteam', 'play_type', 'passer_id', 'rusher_id', 'receiver_id', 'receiver_player_name', 'fixed_drive_result', 'pass_location', 'pass_length', 'qb_hit_1_player_name', 'qb_hit_2_player_name', 'sack_player_name', 'half_sack_1_player_name', 'half_sack_2_player_name', 'interception_player_name', 'penalty_team', 'penalty_type', 'desc'];
@@ -52,11 +55,12 @@ const dbs = s => { if (!s) return null; const n = count(s, /^(CB|FS|SS|DB|S)$/);
 const total = g => { const read = g.film === null || g.film === undefined ? g.read : g.read === null ? g.film : (g.read + g.film) / 2, parts = [read, g.result, g.impact, g.cons].filter(v => v !== null && v !== undefined); return Math.round(clamp(parts.reduce((a, b) => a + b, 0) / parts.length * g.mult)); };
 
 async function seasonCards(season, h) {
+  const FILM = B.film(__dirname);   // the owner's film grades for the read, and film calls on whose turnover a play was
   const { getBuf, REL, A, csv } = h, opt = async f => { try { return await f(); } catch (e) { return null; } };
   const pos = {}, name = {}; csv((await getBuf(`${REL}/players/players.csv`)).toString('utf8'), get => { const id = get('gsis_id'); if (id) { pos[id] = get('position'); name[id] = get('display_name'); } });
   const LV = JSON.parse(fs.readFileSync(path.join(__dirname, 'history', 'leverage.json'), 'utf8')); if (LV.v !== 3) throw new Error('leverage tables predate play cards');
   const gz = await getBuf(`${REL}/pbp/play_by_play_${season}.csv.gz`); if (!gz) throw new Error('no play-by-play for ' + season);
-  const plays = []; csv(zlib.gunzipSync(gz).toString('utf8'), get => { const st = get('season_type'); if (st !== 'REG' || get('home_score') === '' || get('home_score') === 'NA') return; const p = {}; for (const k of NUM) p[k] = num(get(k)); for (const k of STR) p[k] = str(get(k)); B.tdFloor(p, B.scoredBy(p.touchdown, get('td_team'), p.posteam, p.defteam)); p.posteam = p.posteam ? A(p.posteam) : ''; p.defteam = p.defteam ? A(p.defteam) : ''; p.home_team = A(p.home_team); p.away_team = A(p.away_team); p.penalty_team = p.penalty_team ? A(p.penalty_team) : ''; plays.push(p); });
+  const plays = []; csv(zlib.gunzipSync(gz).toString('utf8'), get => { const st = get('season_type'); if (st !== 'REG' || get('home_score') === '' || get('home_score') === 'NA') return; const p = {}; for (const k of NUM) p[k] = num(get(k)); for (const k of STR) p[k] = str(get(k)); B.tdFloor(p, B.scoredBy(p.touchdown, get('td_team'), p.posteam, p.defteam)); B.turnover(p, get, FILM.marks); p.posteam = p.posteam ? A(p.posteam) : ''; p.defteam = p.defteam ? A(p.defteam) : ''; p.home_team = A(p.home_team); p.away_team = A(p.away_team); p.penalty_team = p.penalty_team ? A(p.penalty_team) : ''; plays.push(p); });
   if (plays.length < 2000) throw new Error('play-by-play too small for play cards');
   // charting, per-play timing and pressure, and Next Gen Stats by game: each one optional
   const ftn = await opt(async () => { const b = await getBuf(`${REL}/ftn_charting/ftn_charting_${season}.csv`); if (!b) return null; const M = new Map(), t = k => k === 'TRUE' ? 1 : 0; csv(b.toString('utf8'), get => { M.set(get('nflverse_game_id') + '|' + get('nflverse_play_id'), { hash: str(get('starting_hash')), qbl: str(get('qb_location')), bf: num(get('n_offense_backfield')), box: num(get('n_defense_box')), rush: num(get('n_pass_rushers')), blitz: num(get('n_blitzers')) || 0, mot: t(get('is_motion')), pa: t(get('is_play_action')), rpo: t(get('is_rpo')), scr: t(get('is_screen_pass')), oop: t(get('is_qb_out_of_pocket')), read: str(get('read_thrown')), con: t(get('is_contested_ball')), cre: t(get('is_created_reception')), drop: t(get('is_drop')), ta: t(get('is_throw_away')), qfs: t(get('is_qb_fault_sack')) }); }); return M.size ? M : null; });
@@ -65,7 +69,7 @@ async function seasonCards(season, h) {
   const ngs = async (file, wt, pick) => opt(async () => { const z = await getBuf(`${REL}/nextgen_stats/${file}.csv.gz`); if (!z) return null; const M = {}; csv(zlib.gunzipSync(z).toString('utf8'), get => { if (+get('season') !== season || get('season_type') !== 'REG' || get('week') === '0') return; const w = num(get(wt)) || 0, o = pick(k => { const v = num(get(k)); return v === null ? null : Math.round(v * 100) / 100; }); for (const k in o) lgAdd(k, o[k], w); M[get('player_gsis_id') + '|' + get('week')] = o; }); return M; });
   const ngP = (await ngs('ngs_passing', 'attempts', g => ({ ttt: g('avg_time_to_throw'), iay: g('avg_intended_air_yards'), agg: g('aggressiveness'), ats: g('avg_air_yards_to_sticks'), xc: g('expected_completion_percentage'), cx: g('completion_percentage_above_expectation') }))) || {}, ngR = (await ngs('ngs_receiving', 'targets', g => ({ sep: g('avg_separation'), cush: g('avg_cushion'), yx: g('avg_yac_above_expectation') }))) || {};
   const lg = {}; for (const k in LG) lg[k] = Math.round(LG[k][0] / LG[k][1] * 100) / 100;
-  const film = {}; { const f = path.join(__dirname, 'film-grades.csv'); if (fs.existsSync(f)) for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) { if (!line.trim() || line[0] === '#') continue; const m = line.match(/^([^,]+),([^,]+),(\d{1,3})(?:,(.*))?$/); if (m && m[1] !== 'game_id') film[m[1].trim() + '|' + m[2].trim()] = { g: clamp(+m[3]), n: (m[4] || '').replace(/^"|"$/g, '').trim() }; } }
+  const film = FILM.grades;
   // drives, and the defenses each one faced
   const tr = B.tracker(); for (const p of plays) tr.push(p); const D = tr.end(); for (const d of D.values()) d.cost = B.isLive(d.wp0) && d.gsr !== null && d.qtr !== null ? B.costOf(d.wp0, LV.mf[B.dCell(d.wp0, d.gsr, d.qtr)] / 1000) : -1;
   const DEF = {}; for (const p of plays) { if (!p.defteam || p.epa === null) continue; const d = DEF[p.defteam] || (DEF[p.defteam] = { pn: 0, pe: 0, tn: 0, tc: 0, rn: 0, re: 0 }); if (p.qb_dropback === 1) { d.pn++; d.pe += p.epa; } if (p.down === 3 && (p.third_down_converted === 1 || p.third_down_failed === 1)) { d.tn++; d.tc += p.third_down_converted; } if (p.yardline_100 !== null && p.yardline_100 <= 20 && (p.pass === 1 || p.rush === 1)) { d.rn++; d.re += p.epa; } }
@@ -89,6 +93,8 @@ async function seasonCards(season, h) {
     // already been set to no movement where the play was read (brady.js tdFloor); the card is marked so it can say so.
     c.wp1 = r3(p.wp + (p.wpa0 !== undefined ? p.wpa0 : p.wpa)); if (p.wpa0 !== undefined) c.wz = 1;
     if (p.interception === 1 && p.interception_player_name) c.ib = p.interception_player_name;
+    // the offense gave the ball away on this snap: who (to), how (tk: 1 interception, 2 fumble), the film call if any (tm), and nh when it was not the quarterback's
+    if (p.to) { c.to = p.toName || ''; c.tk = p.toKind === 'interception' ? 1 : 2; if (p.toMark) c.tm = p.toMark; if (p.nq === 1) c.nh = 1; }
     // a flag enforced on top of a play that stood, as recorded: which side, what for, how many yards
     if (p.penalty === 1 && p.penalty_type && (p.penalty_team === p.defteam || p.penalty_team === p.posteam)) c.pen = [p.penalty_team === p.defteam ? 1 : 0, p.penalty_type, p.penalty_yards || 0];
     // How hard the snap was. Difficulty only ever adds to a grade, and it has two parts.
@@ -107,17 +113,19 @@ async function seasonCards(season, h) {
   }
   // each part is placed against the season: what he was up against among every graded snap, the throw among completed passes
   const place = vals => { const srt = vals.slice().sort((a, b) => a - b); return v => { let lo = 0, hi = srt.length; while (lo < hi) { const m = (lo + hi) >> 1; if (srt[m] < v) lo = m + 1; else hi = m; } return lo / Math.max(1, srt.length - 1); }; };
-  const upOf = place(cards.map(c => c.rawUp)), thOf = place(cards.filter(c => c.rawTh !== null).map(c => c.rawTh));
+  const graded = cards.filter(c => !c.nh), upOf = place(graded.map(c => c.rawUp)), thOf = place(graded.filter(c => c.rawTh !== null).map(c => c.rawTh));
   const teams = {};
-  for (const d of D.values()) { if (!B.mustHave(d, LV.bar) || !d.by) continue; d.qbid = B.credit(d.by); }
+  for (const d of D.values()) { if (!B.mustHave(d, LV.bar) || !d.by) continue; d.qbid = B.credit(d.by); d.out = B.endedByOther(d, d.qbid) ? 1 : 0; }
   for (const c of cards) { const d = c.dv, f = fin[d.game], side = d.side, mine = side ? f[1] : f[2], theirs = side ? f[2] : f[1], gw = mine > theirs ? 100 : mine < theirs ? 0 : 50;
-    const fl = film[d.game + '|' + c.i] || null, rs = readScore(c), g = { read: rs[0], why: rs[1], film: fl ? fl.g : null, note: fl ? fl.n : '', result: Math.round(clamp(50 + 25 * c.epa)), impact: Math.round(clamp(50 + 50 * (c.wpa * 100) / Math.max(1, c.gap))), cons: Math.round(0.6 * (DRIVE_END[d.res] === undefined ? 20 : DRIVE_END[d.res]) + 0.4 * gw) };
+    const fl = film[d.game + '|' + c.i] || null, rs = readScore(c), g = { read: rs[0], why: rs[1], film: fl ? fl.g : null, note: fl ? fl.n : '', result: Math.round(clamp(50 + 25 * c.epa)), impact: Math.round(clamp(50 + 50 * (c.wpa * 100) / Math.max(1, c.gap))), cons: d.out ? null : Math.round(0.6 * (DRIVE_END[d.res] === undefined ? 20 : DRIVE_END[d.res]) + 0.4 * gw) };
     // up: points added, in percent, for what he was up against (0 to 12); th: for completing a hard throw (0 to 8); diff: the share of the full 20 he earned
-    const up = UP * upOf(c.rawUp), th = c.rawTh === null ? 0 : TH * thOf(c.rawTh); g.up = r1(100 * up); g.th = r1(100 * th); g.mult = Math.round((1 + up + th) * 100) / 100; g.diff = Math.round(clamp(100 * (g.mult - 1) / (UP + TH))); g.total = total(g); c.g = g;
+    const up = UP * upOf(c.rawUp), th = c.rawTh === null ? 0 : TH * thOf(c.rawTh); g.up = r1(100 * up); g.th = r1(100 * th); g.mult = Math.round((1 + up + th) * 100) / 100; g.diff = Math.round(clamp(100 * (g.mult - 1) / (UP + TH))); g.total = total(g);
+    // a snap a teammate turned over is not graded at all: the card keeps the facts and the read, and carries no numbers
+    c.g = c.nh ? { out: 1, read: g.read, why: g.why, film: g.film, note: g.note, result: null, impact: null, cons: null, up: 0, th: 0, mult: 1, diff: 0, total: null } : g;
     const tm = d.p0.posteam, T = teams[tm] || (teams[tm] = { season, team: tm, timed: !!part, charted: !!ftn, lg, drives: {} }), k = d.game + '|' + d.drive;
-    const dc = T.drives[k] || (T.drives[k] = { key: d.p0.week + '|' + when(d.qtr, d.gsr), gid: d.game, w: d.p0.week, opp: d.p0.defteam, home: side, t: when(d.qtr, d.gsr), q0: d.qtr, gsr: d.gsr, sd: d.sd, cost: Math.round(100 * d.cost), res: d.res, pts: B.scored(d.res) ? 1 : 0, qb: name[d.qbid] || '', fin: [mine, theirs], snaps: [] });
+    const dc = T.drives[k] || (T.drives[k] = { key: d.p0.week + '|' + when(d.qtr, d.gsr), gid: d.game, w: d.p0.week, opp: d.p0.defteam, home: side, t: when(d.qtr, d.gsr), q0: d.qtr, gsr: d.gsr, sd: d.sd, cost: Math.round(100 * d.cost), res: d.res, pts: B.scored(d.res) ? 1 : 0, qb: name[d.qbid] || '', fin: [mine, theirs], out: d.out ? [d.to.name || '', d.to.kind === 'interception' ? 1 : 2, d.to.mark ? 1 : 0] : undefined, snaps: [] });
     delete c.dv; delete c.rawUp; delete c.rawTh; delete c.pid; dc.snaps.push(c); }
-  for (const t in teams) { const ord = d => d.q0 >= 5 ? 10000 - d.gsr : 3600 - d.gsr, list = Object.values(teams[t].drives).sort((a, b) => a.w - b.w || ord(a) - ord(b)); for (const d of list) { const w = d.snaps.reduce((a, c) => a + c.sh, 0); d.grade = w ? Math.round(d.snaps.reduce((a, c) => a + c.sh * c.g.total, 0) / w) : null; delete d.gsr; delete d.q0; } teams[t].drives = list; }
-  return { season, teams, cards: cards.length, timed: !!part, charted: !!ftn, films: Object.keys(film).length };
+  for (const t in teams) { const ord = d => d.q0 >= 5 ? 10000 - d.gsr : 3600 - d.gsr, list = Object.values(teams[t].drives).sort((a, b) => a.w - b.w || ord(a) - ord(b)); for (const d of list) { const gs = d.snaps.filter(c => c.g.total !== null), w = gs.reduce((a, c) => a + c.sh, 0); d.grade = w ? Math.round(gs.reduce((a, c) => a + c.sh * c.g.total, 0) / w) : null; delete d.gsr; delete d.q0; } teams[t].drives = list; }
+  return { season, teams, cards: cards.length, timed: !!part, charted: !!ftn, films: Object.keys(film).length, marks: FILM.marks.size, left: cards.filter(c => c.nh).length };
 }
 module.exports = { seasonCards, total, readScore };

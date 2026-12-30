@@ -251,7 +251,7 @@ if (require.main === module) (async () => {
       teams: ids.map((id, i) => { const t = teams[id]; return { id, ab: t.ab, loc: t.loc, nick: t.nick, color: t.color, alt: t.alt, logo: t.logo, fpi: r4(rate(id)), rk: cfpRank[id] || null, w: now[i][0], l: now[i][1], ow: (overall[id] || [0, 0])[0], ol: (overall[id] || [0, 0])[1] }; }), stats: A.stats };
     fs.writeFileSync(path.join(OUT, 'data', CONFS[cid][1] + '.json'), JSON.stringify(out));
     confs.push({ id: cid, C });
-    index.push({ slug: CONFS[cid][1], name: CONFS[cid][0], exact: A.exact, left: rem.length, teams: ids.length, best: A.stats.map((s, i) => [ids[i], s.p]).sort((a, b) => b[1] - a[1])[0][0] });
+    index.push({ slug: CONFS[cid][1], name: CONFS[cid][0], exact: A.exact, left: rem.length, teams: ids.length, best: A.stats.map((s, i) => [ids[i], s.p]).sort((a, b) => b[1] - a[1])[0][0], tl: ids.map(id => [id, teams[id].loc, teams[id].ab]) });   // tl: the teams, for the site's search
   }
   const P = cfp(D, confs, prob);
   console.log('CFP fit', P.fit, 'wf', P.wf, 'lp', P.lp, 'top:', P.teams.slice(0, 14).map(t => t.ab + ' ' + (100 * t.make).toFixed(0)).join(', '));

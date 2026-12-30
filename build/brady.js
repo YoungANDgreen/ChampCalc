@@ -29,6 +29,32 @@ const swing = (wp, wpa) => logit(clip(wp + wpa, 0.01, 0.99)) - logit(clip(wp, 0.
 // scored: 1 the team with the ball, -1 the defense, 0 no touchdown. The model's own number is kept in wpa0.
 const scoredBy = (touchdown, tdTeam, posteam, defteam) => touchdown !== 1 || !tdTeam || tdTeam === 'NA' ? 0 : tdTeam === posteam ? 1 : tdTeam === defteam ? -1 : 0;
 const tdFloor = (p, scored) => { if (scored && p.wpa !== null && p.wpa !== undefined && ((scored > 0 && p.wpa < 0) || (scored < 0 && p.wpa > 0))) { p.wpa0 = p.wpa; p.wpa = 0; } return p; };
+/* Turnovers that are not the quarterback's.
+   The play-by-play names who gave the ball away: an interception belongs to the passer, a lost fumble to the first player
+   who fumbled. When that player is not the quarterback (a receiver stripped after the catch, a back who fumbles a handoff),
+   the turnover is left out of the quarterback's record: the play is out of his WPA, his EPA, his hinge snaps and his grades,
+   and a must-have drive that ended on it is out of his drive record, neither won nor lost. There is no corrected WPA for
+   such a play, so it is omitted, never re-scored. Team numbers and the numbers of the player who lost the ball keep it.
+   Whether an interception or a quarterback's own fumble was really his fault is not in the play-by-play. That is a call
+   from film: build/film-grades.csv can overrule the play-by-play on any turnover, either way (not_his or his). */
+// film(dir): the owner's film file. grades: the read grade and note for a snap. marks: whose turnover a play was.
+const film = dir => { const grades = {}, marks = new Map(), f = require('path').join(dir, 'film-grades.csv'), fs = require('fs'); if (!fs.existsSync(f)) return { grades, marks };
+  for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) { if (!line.trim() || line[0] === '#') continue; const m = line.match(/^([^,]+),([^,]+),\s*(\d{0,3})\s*,\s*(not_his|his|)\s*(?:,(.*))?$/); if (!m || m[1].trim() === 'game_id') continue;
+    const k = m[1].trim() + '|' + m[2].trim(), note = (m[5] || '').replace(/^"|"$/g, '').trim(); if (m[3] !== '') grades[k] = { g: Math.max(0, Math.min(100, +m[3])), n: note }; if (m[4]) marks.set(k, m[4]); }
+  return { grades, marks }; };
+// turnover(p, get, marks): call where a play is read, with the raw play-by-play row. Sets, when the offense gave the ball away:
+//   p.to      who did it: a player id, or '?' when the play-by-play names nobody
+//   p.toName  his name, p.toKind 'interception' or 'fumble', p.toMark the film call if there is one
+//   p.nq      1 when the turnover is not the passer's (on a dropback) or the runner's (on a run): on a quarterback's play, not his
+const turnover = (p, get, marks) => { const v = k => { const x = get(k); return x === undefined || x === null || x === 'NA' ? '' : String(x); };
+  const passer = v('passer_id') || v('passer_player_id'), runner = v('rusher_id') || v('rusher_player_id');
+  if (+v('interception') === 1) { p.to = passer || '?'; p.toName = v('passer_player_name') || v('passer'); p.toKind = 'interception'; }
+  else if (+v('fumble_lost') === 1 && v('fumbled_1_team') && v('fumbled_1_team') === v('posteam')) { p.to = v('fumbled_1_player_id') || '?'; p.toName = v('fumbled_1_player_name'); p.toKind = 'fumble'; }
+  else return p;
+  const qb = +v('qb_dropback') === 1 ? passer : runner, m = marks ? marks.get(v('game_id') + '|' + v('play_id')) : undefined; if (m) p.toMark = m;
+  p.nq = (m ? m === 'not_his' : p.to !== '?' && !!qb && p.to !== qb) ? 1 : 0; return p; };
+// a must-have drive that ended on a turnover its quarterback did not commit is left out of his drive record
+const endedByOther = (d, pid) => !!d && !!d.to && (d.res === 'Turnover' || d.res === 'Opp touchdown') && (d.to.mark ? d.to.mark === 'not_his' : d.to.by !== '?' && d.to.by !== pid);
 // a snap that can be graded as the quarterback's: a real down, not wiped out by a penalty, not a kneel, spike or two-point try
 const gradable = p => p.down >= 1 && p.down <= 4 && p.play_type !== 'no_play' && p.qb_kneel !== 1 && p.qb_spike !== 1 && p.two_point_attempt !== 1 && p.wp !== null && p.wpa !== null && p.epa !== null && p.yardline_100 !== null && p.game_seconds_remaining !== null && p.ydstogo !== null;
 // ---- drives ----
@@ -40,22 +66,24 @@ const scored = res => res === 'Touchdown' || res === 'Field goal';
 // share of the team's chance to win that an empty drive takes away; mf is the average move in log-odds on drives without points
 const costOf = (wp0, mf) => 1 - 1 / (1 + Math.exp(-(logit(clip(wp0, 0.01, 0.99)) + mf))) / wp0;
 /* Feed every play of a season in order; get back one entry per drive, keyed game|side|drive (side 1 = home):
-   where it started (the offense's win probability, clock, score, and yardline of the first snap), how it ended, and the offense's win probability
-   when the next drive began (the final result if the game ended). */
+   where it started (the offense's win probability, clock, score, and yardline of the first snap), how it ended, the offense's win probability
+   when the next drive began (the final result if the game ended), and the last turnover by the offense on it (to), if any. */
 function tracker() {
   const out = new Map(); let gid = null, home = null, fin = 0.5, cur = null, pend = null;
   const settle = (d, homeWp) => { d.wp1 = d.side ? homeWp : 1 - homeWp; };
+  // the last time the offense gave the ball away on the drive: who, how, and the film call on that play if there is one
+  const note = (d, p) => { if (p.to) d.to = { by: p.to, name: p.toName || '', kind: p.toKind, mark: p.toMark || '', play: p.play_id }; };
   return {
     push(p) {
       if (p.game_id !== gid) { for (const d of [pend, cur]) if (d) settle(d, fin); pend = cur = null; gid = p.game_id; home = p.home_team; fin = p.home_score === null || p.away_score === null || p.home_score === p.away_score ? 0.5 : p.home_score > p.away_score ? 1 : 0; }
       if (!p.posteam || p.fixed_drive === null || p.fixed_drive === undefined) return;
       const side = p.posteam === home ? 1 : 0;
-      if (cur && cur.drive === p.fixed_drive && cur.side === side) { if (cur.yl === null && p.down >= 1 && p.yardline_100 !== null && p.yardline_100 !== undefined) cur.yl = p.yardline_100; return; }
+      if (cur && cur.drive === p.fixed_drive && cur.side === side) { if (cur.yl === null && p.down >= 1 && p.yardline_100 !== null && p.yardline_100 !== undefined) cur.yl = p.yardline_100; note(cur, p); return; }
       if (cur) { if (pend) settle(pend, fin); pend = cur; cur = null; }           // the drive is over; it settles when the next one has a win probability
       if (p.home_wp === null || p.home_wp === undefined) return;
       if (pend) { settle(pend, p.home_wp); pend = null; }
       cur = { game: gid, side, drive: p.fixed_drive, wp0: side ? p.home_wp : 1 - p.home_wp, gsr: p.game_seconds_remaining, qtr: p.qtr, sd: p.score_differential, res: p.fixed_drive_result || '', wp1: null, yl: p.down >= 1 && p.yardline_100 !== null && p.yardline_100 !== undefined ? p.yardline_100 : null };
-      out.set(gid + '|' + side + '|' + p.fixed_drive, cur);
+      out.set(gid + '|' + side + '|' + p.fixed_drive, cur); note(cur, p);
     },
     end() { for (const d of [pend, cur]) if (d) settle(d, fin); pend = cur = null; return out; }
   };
@@ -77,8 +105,8 @@ const tally = (b, o, p, ok, e) => { b[o]++; b[o + 1] += ok; b[o + 2] += e; b[o +
   if (p.complete_pass === 1) { b[o + 5]++; b[o + 7] += p.passing_yards || 0; } if (thrown) b[o + 6]++;
   b[o + 8] += p.pass_touchdown === 1 ? 1 : 0; b[o + 9] += p.interception === 1 ? 1 : 0; b[o + 10] += p.sack === 1 ? 1 : 0;
   if (!thrown && p.sack !== 1 && p.rushing_yards !== null && p.rushing_yards !== undefined) { b[o + 11] += p.rushing_yards; b[o + 12] += p.rush_touchdown === 1 ? 1 : 0; }
-  b[o + 13] += p.fumble_lost === 1 ? 1 : 0; };
+  b[o + 13] += p.fumble_lost === 1 && p.toKind === 'fumble' ? 1 : 0; };   // a fumble his offense lost; plays where a teammate lost it never reach a tally
 const DR = 4, ROW = DR + 2 * BLOCK, r1 = x => Math.round(x * 10) / 10;   // drives, drives ending in points, expected, touchdowns; then the two blocks
 // stored rounding: expected and EPA to a tenth, WPA to a hundredth, counts as they are
 const round = b => b.map((v, i) => { if (i < DR) return i === 2 ? r1(v) : v; const j = (i - DR) % BLOCK; return j === 4 ? Math.round(v * 100) / 100 : j === 2 || j === 3 ? r1(v) : v; });
-module.exports = { LIVE, DIMS, SIZE, TLAB, clip, logit, wBin, tBin, dBin, fBin, isLive, cellOf, parentOf, swing, scoredBy, tdFloor, gradable, NEED, DSIZE, dCell, needs, scored, costOf, tracker, mustHave, DEXP, sCell, credit, stake, BLOCK, DR, ROW, tally, round };
+module.exports = { LIVE, DIMS, SIZE, TLAB, clip, logit, wBin, tBin, dBin, fBin, isLive, cellOf, parentOf, swing, scoredBy, tdFloor, film, turnover, endedByOther, gradable, NEED, DSIZE, dCell, needs, scored, costOf, tracker, mustHave, DEXP, sCell, credit, stake, BLOCK, DR, ROW, tally, round };

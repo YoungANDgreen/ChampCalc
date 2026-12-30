@@ -50,7 +50,8 @@ function power(sched, start) {
 // ---- opponent-adjusted passing: each defense is measured by what it allowed every other quarterback ----
 function oppAdjust(plays, qbs) {
   const D = {}, DQ = {}; let n = 0, e = 0;
-  for (const p of plays) { if (p.qb_dropback !== 1 || !p.passer_id || p.epa === null || !p.defteam) continue; const d = D[p.defteam] || (D[p.defteam] = [0, 0]); d[0]++; d[1] += p.epa; const k = p.defteam + '|' + p.passer_id, x = DQ[k] || (DQ[k] = [0, 0]); x[0]++; x[1] += p.epa; n++; e += p.epa; }
+  for (const p of plays) { if (p.qb_dropback !== 1 || !p.passer_id || p.epa === null || !p.defteam || p.nq === 1) continue;   // nq: a teammate's turnover, left out of the quarterback's numbers (brady.js)
+    const d = D[p.defteam] || (D[p.defteam] = [0, 0]); d[0]++; d[1] += p.epa; const k = p.defteam + '|' + p.passer_id, x = DQ[k] || (DQ[k] = [0, 0]); x[0]++; x[1] += p.epa; n++; e += p.epa; }
   if (!n) return null; const lg = e / n, rows = [];
   for (const q of qbs) { let w = 0, s = 0, tot = 0; for (const t in D) { const x = DQ[t + '|' + q.id]; if (!x) continue; const on = D[t][0] - x[0]; w += x[0]; tot += x[1]; if (on >= 60) s += x[0] * ((D[t][1] - x[1]) / on - lg); }
     if (w < 1) continue; rows.push({ q, raw: tot / w, opp: s / w }); }

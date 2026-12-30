@@ -7,7 +7,7 @@ const NOW = new Date(), SEASON = NOW.getUTCMonth() >= 6 ? NOW.getUTCFullYear() :
 const FIRST = +process.env.FIRST || 1999, LAST = +process.env.LAST || SEASON - 1, K = 20;
 const num = x => (x === undefined || x === '' || x === 'NA' ? null : +x);
 const COLS = ['week', 'qtr', 'down', 'ydstogo', 'yardline_100', 'game_seconds_remaining', 'score_differential', 'wp', 'wpa', 'epa', 'home_wp', 'fixed_drive', 'home_score', 'away_score', 'pass', 'rush', 'qb_dropback', 'qb_kneel', 'qb_spike', 'two_point_attempt', 'complete_pass', 'incomplete_pass', 'interception', 'passing_yards', 'pass_touchdown', 'sack', 'rushing_yards', 'rush_touchdown', 'fumble_lost'];
-const BLOCK = B.BLOCK;
+const BLOCK = B.BLOCK, FILM = B.film(__dirname);
 
 (async () => {
   const t0 = Date.now(), pos = {}, who = {};
@@ -18,9 +18,10 @@ const BLOCK = B.BLOCK;
     const tr = B.tracker(), mine = [];
     csv(zlib.gunzipSync(gz).toString('utf8'), get => {
       const st = get('season_type'); if (st !== 'REG' && st !== 'POST') return;
-      const p = { season: y, type: st === 'POST' ? 1 : 0, game_id: get('game_id'), play_type: get('play_type'), posteam: get('posteam'), defteam: get('defteam'), home_team: get('home_team'), fixed_drive_result: get('fixed_drive_result') };
+      const p = { season: y, type: st === 'POST' ? 1 : 0, game_id: get('game_id'), play_id: get('play_id'), play_type: get('play_type'), posteam: get('posteam'), defteam: get('defteam'), home_team: get('home_team'), fixed_drive_result: get('fixed_drive_result') };
       for (const c of COLS) p[c] = num(get(c));
       B.tdFloor(p, B.scoredBy(num(get('touchdown')), get('td_team'), p.posteam, p.defteam));
+      B.turnover(p, get, FILM.marks);   // who gave the ball away, and whether that was the quarterback (p.nq = 1: it was not)
       if (p.posteam === 'NA' || p.posteam === '') p.posteam = null;
       tr.push(p);
       if (!p.posteam || !B.gradable(p)) return;
@@ -41,7 +42,9 @@ const BLOCK = B.BLOCK;
   const mk = n => ({ n: new Float64Array(n), nS: new Float64Array(n) }), sm = n => ({ n: new Float64Array(n), s: new Float64Array(n) });
   const C = mk(B.SIZE), P = mk(B.SIZE / 20), G = mk(B.SIZE / 80), U = sm(B.SIZE), UP = sm(B.SIZE / 20), W = sm(B.SIZE), WP = sm(B.SIZE / 20); let tn = 0, ts = 0;
   for (const p of plays) { p.live = B.isLive(p.wp); if (!p.live) continue; p.cell = B.cellOf(p.wp, p.game_seconds_remaining, p.qtr, p.down, p.ydstogo, p.yardline_100); p.ok = p.epa > 0 ? 1 : 0;
-    for (const [S, i] of [[C, p.cell], [P, Math.floor(p.cell / 20)], [G, Math.floor(p.cell / 80)]]) { S.n[i]++; S.nS[i] += p.ok; } tn++; ts += p.ok;
+    // how often quarterbacks win a snap is estimated without the plays that ended in a teammate's turnover (they are in nobody's record);
+    // how far the odds move after a snap is won or lost keeps every play, so what rides on a snap, and both bars, do not change
+    if (!p.nq) { for (const [S, i] of [[C, p.cell], [P, Math.floor(p.cell / 20)], [G, Math.floor(p.cell / 80)]]) { S.n[i]++; S.nS[i] += p.ok; } tn++; ts += p.ok; }
     const sw = B.swing(p.wp, p.wpa), pq = B.parentOf(p.cell), a = p.ok ? U : W, b = p.ok ? UP : WP; a.n[p.cell]++; a.s[p.cell] += sw; b.n[pq]++; b.s[pq] += sw; }
   const exp = new Float64Array(B.SIZE), up = new Float64Array(B.SIZE), dn = new Float64Array(B.SIZE);
   for (let c = 0; c < B.SIZE; c++) { const g = (G.nS[Math.floor(c / 80)] + K * ts / tn) / (G.n[Math.floor(c / 80)] + K), pa = (P.nS[Math.floor(c / 20)] + K * g) / (P.n[Math.floor(c / 20)] + K); exp[c] = r3((C.nS[c] + K * pa) / (C.n[c] + K));
@@ -59,24 +62,26 @@ const BLOCK = B.BLOCK;
   // ---- must-have drives: each one is a rep, won when it ends in points, credited to the quarterback with the most snaps on it ----
   const onDrive = new Map(); for (const p of plays) { if (!p.dv) continue; let m = onDrive.get(p.dv); if (!m) onDrive.set(p.dv, m = { by: {}, plays: [] }); m.by[p.pid] = (m.by[p.pid] || 0) + 1; m.plays.push(p); }
   const mh = live.filter(d => B.mustHave(d, BAR) && onDrive.has(d)), DE = sm(B.DEXP); let dN = 0, dS = 0;
-  for (const d of mh) { const m = onDrive.get(d); d.pid = B.credit(m.by); d.snaps = m.plays; d.pts = B.scored(d.res) ? 1 : 0; d.td = d.res === 'Touchdown' ? 1 : 0; d.sc = B.sCell(d); DE.n[d.sc]++; DE.s[d.sc] += d.pts; dN++; dS += d.pts; }
+  // a drive that ended on a turnover its quarterback did not commit is in nobody's record, so it is not in the expectation either
+  for (const d of mh) { const m = onDrive.get(d); d.pid = B.credit(m.by); d.snaps = m.plays; d.pts = B.scored(d.res) ? 1 : 0; d.td = d.res === 'Touchdown' ? 1 : 0; d.sc = B.sCell(d); d.out = B.endedByOther(d, d.pid) ? 1 : 0; if (d.out) continue; DE.n[d.sc]++; DE.s[d.sc] += d.pts; dN++; dS += d.pts; }
+  const mhQ = mh.filter(d => !d.out);
   const dexp = Array.from({ length: B.DEXP }, (_, c) => r3((DE.s[c] + K * dS / dN) / (DE.n[c] + K)));
   // ---- hinge snaps: on a must-have drive, with at least as much of the team's chance riding on the snap as 95% of third and fourth downs on fourth-quarter comeback drives ----
   const lateChance = d => d && d.qtr >= 4 && d.sd !== null && d.sd <= 0 && d.sd >= -8 && B.isLive(d.wp0);
   const hs = plays.filter(p => p.live && p.down >= 3 && lateChance(p.dv)).map(p => p.share).sort((a, b) => a - b), HBAR = r3(q(hs, 0.05));
   const hanchor = { n: hs.length, p1: r3(q(hs, 0.01)), p5: HBAR, p10: r3(q(hs, 0.1)), p25: r3(q(hs, 0.25)), p50: r3(q(hs, 0.5)) };
   const isMust = p => p.live && B.needs(p.score_differential) && B.mustHave(p.dv, BAR), isHinge = p => isMust(p) && p.share >= HBAR;
-  const must = plays.filter(isMust), hinge = must.filter(p => p.share >= HBAR);
+  const mustAll = plays.filter(isMust), must = mustAll.filter(p => !p.nq), hinge = must.filter(p => p.share >= HBAR), left = mustAll.filter(p => p.nq);
   // grade each season against itself: scale the all-era expectations by what the league actually did that season
   const es = {}; const eOf = y => es[y] || (es[y] = [0, 0, 0, 0, 0, 0]);
-  for (const d of mh) { const e = eOf(d.y); e[0] += d.pts; e[1] += dexp[d.sc]; } for (const p of must) { const e = eOf(p.season); e[4] += p.ok; e[5] += exp[p.cell]; if (p.share >= HBAR) { e[2] += p.ok; e[3] += exp[p.cell]; } }
+  for (const d of mhQ) { const e = eOf(d.y); e[0] += d.pts; e[1] += dexp[d.sc]; } for (const p of must) { const e = eOf(p.season); e[4] += p.ok; e[5] += exp[p.cell]; if (p.share >= HBAR) { e[2] += p.ok; e[3] += exp[p.cell]; } }
   const era = {}; for (const y in es) era[y] = [r3(es[y][0] / es[y][1]), r3(es[y][2] / es[y][3]), r3(es[y][4] / es[y][5])];
   const rows = {}, games = {}, H0 = B.DR, A0 = B.DR + BLOCK;
-  const row = (pid, y, t, tm) => { const k = pid + '|' + y + '|' + t, r = rows[k] || (rows[k] = { pid, y, t, tm: '', n: 0, b: new Array(B.ROW).fill(0) }); if (tm) r.tm = A(tm); return r; };
+  const row = (pid, y, t, tm) => { const k = pid + '|' + y + '|' + t, r = rows[k] || (rows[k] = { pid, y, t, tm: '', n: 0, b: new Array(B.ROW).fill(0), o: [0, 0] }); if (tm) r.tm = A(tm); return r; };   // o: drives and snaps left out of his record
   const game = (pid, p) => games[pid + '|' + p.game_id] || (games[pid + '|' + p.game_id] = { pid, y: p.season, w: p.week, t: p.type, tm: A(p.posteam), opp: A(p.defteam), d: [0, 0, 0, 0], hn: 0, hw: 0, he: 0, hwpa: 0 });
-  for (const p of plays) { if (!p.live) continue; const r = row(p.pid, p.season, p.type, p.posteam); r.n++; if (!isMust(p)) continue; const f = era[p.season], e = exp[p.cell];
+  for (const p of plays) { if (!p.live) continue; const r = row(p.pid, p.season, p.type, p.posteam); r.n++; if (!isMust(p)) continue; if (p.nq) { r.o[1]++; continue; } const f = era[p.season], e = exp[p.cell];
     B.tally(r.b, A0, p, p.ok, e * f[2]); if (p.share < HBAR) continue; B.tally(r.b, H0, p, p.ok, e * f[1]); const g = game(p.pid, p); g.hn++; g.hw += p.ok; g.he += e * f[1]; g.hwpa += p.wpa; }
-  for (const d of mh) { const p0 = d.snaps[0], r = row(d.pid, d.y, p0.type, r_tm(p0)), e = dexp[d.sc] * era[d.y][0], g = game(d.pid, p0); r.b[0]++; r.b[1] += d.pts; r.b[2] += e; r.b[3] += d.td; g.d[0]++; g.d[1] += d.pts; g.d[2] += e; g.d[3] += d.td; }
+  for (const d of mh) { const p0 = d.snaps[0], r = row(d.pid, d.y, p0.type, r_tm(p0)); if (d.out) { r.o[0]++; continue; } const e = dexp[d.sc] * era[d.y][0], g = game(d.pid, p0); r.b[0]++; r.b[1] += d.pts; r.b[2] += e; r.b[3] += d.td; g.d[0]++; g.d[1] += d.pts; g.d[2] += e; g.d[3] += d.td; }
   function r_tm(p) { return rows[p.pid + '|' + p.season + '|' + p.type] && rows[p.pid + '|' + p.season + '|' + p.type].tm ? '' : p.posteam; }
   const career = {}; for (const k in rows) career[rows[k].pid] = (career[rows[k].pid] || 0) + rows[k].n;
   const keep = Object.values(rows).filter(r => career[r.pid] >= 200), names = {}; keep.forEach(r => { names[r.pid] = who[r.pid] || [r.pid, '']; });
@@ -96,12 +101,17 @@ const BLOCK = B.BLOCK;
   const grid = { stages: stages.map(s => s[0]), rows: states.map(([sl, sf]) => [sl, stages.map(([, tf]) => { const x = live.filter(d => sf(d) && tf(d)); if (x.length < 100) return null; const c = x.map(d => d.cost).sort((a, b) => a - b); return [Math.round(100 * q(c, 0.5)), Math.round(100 * x.filter(d => d.cost >= BAR).length / x.length)]; })]) };
   const calib = [[0.03, 0.05], [0.05, 0.07], [0.09, 0.11], [0.48, 0.52], [0.93, 0.95], [0.95, 0.97]].map(([a, b]) => { const x = plays.filter(p => p.wp >= a && p.wp < b); return [a, b, pc(x.reduce((s, p) => s + p.won, 0), x.length)]; });
   const ex = live.filter(d => d.sd === -14 && d.qtr === 2), exc = ex.map(d => d.cost).sort((a, b) => a - b), example = { n: ex.length, cost: Math.round(100 * q(exc, 0.5)), counted: pc(ex.filter(d => d.cost >= BAR).length, ex.length) };
+  // what the turnover rule left out of quarterbacks' records: drives by who lost the ball, and snaps on must-have drives
+  const outD = mh.filter(d => d.out), kindOf = d => d.to.mark ? 'film' : d.to.kind === 'interception' ? 'pass' : d.snaps.some(p => p.play_id === d.to.play) ? 'catch' : 'run';
+  const out = { drives: outD.length, catch: outD.filter(d => kindOf(d) === 'catch').length, run: outD.filter(d => kindOf(d) === 'run').length, pass: outD.filter(d => kindOf(d) === 'pass').length, film: outD.filter(d => kindOf(d) === 'film').length + left.filter(p => p.toMark).length, snaps: left.length, hinge: left.filter(p => p.share >= HBAR).length, wpa: r2(left.reduce((a, p) => a + p.wpa, 0)), all: plays.filter(p => p.nq).length, allWpa: r2(plays.filter(p => p.nq).reduce((a, p) => a + p.wpa, 0)) };
   const dir = path.join(__dirname, 'history'); fs.mkdirSync(dir, { recursive: true }); const k3 = a => Array.from(a, x => Math.round(x * 1000));
   fs.writeFileSync(path.join(dir, 'leverage.json'), JSON.stringify({ v: 3, seasons: [FIRST, LAST], live: B.LIVE, need: B.NEED, dims: B.DIMS, k: K, bar: BAR, hbar: HBAR, exp: k3(exp), mf: k3(mf), up: k3(up), dn: k3(dn), dexp: k3(dexp) }));
   fs.writeFileSync(path.join(dir, 'brady.json'), JSON.stringify({ v: 3, seasons: [FIRST, LAST], block: BLOCK, dr: B.DR, bar: BAR, hbar: HBAR, need: B.NEED, plays: plays.length, live: plays.filter(p => p.live).length, drives: mh.length, hinge: hinge.length, anchor, hanchor, audit, grid, example, calib, era, names,
-    rows: keep.sort((a, b) => a.y - b.y || a.t - b.t || (a.pid < b.pid ? -1 : 1)).map(r => [r.pid, r.y, r.t, r.tm, r.n].concat(B.round(r.b))),
+    out,
+    rows: keep.sort((a, b) => a.y - b.y || a.t - b.t || (a.pid < b.pid ? -1 : 1)).map(r => [r.pid, r.y, r.t, r.tm, r.n].concat(B.round(r.b), r.o)),
     games: { best: best.slice(0, 40).map(gRow), worst: best.slice(-15).reverse().map(gRow), most: gl.slice().sort((a, b) => b.d[0] - a.d[0] || net(b) - net(a)).slice(0, 25).map(gRow) } }));
   console.log('wrote', dir, fs.statSync(path.join(dir, 'leverage.json')).size, fs.statSync(path.join(dir, 'brady.json')).size, 'bytes;', keep.length, 'quarterback seasons;', Object.keys(names).length, 'quarterbacks;', ((Date.now() - t0) / 1000).toFixed(0) + 's');
+  console.log('left out of quarterback records', JSON.stringify(out));
   console.log('drive bar', BAR, 'hinge bar', HBAR, JSON.stringify(hanchor), '\naudit', JSON.stringify(audit), '\ndrive expectation', dexp.join(' '));
   const car = {}; for (const r of keep) { if (r.t) continue; const c = car[r.pid] || (car[r.pid] = [0, 0, 0, 0, 0, 0]); c[0] += r.b[0]; c[1] += r.b[1]; c[2] += r.b[2]; c[3] += r.b[H0]; c[4] += r.b[H0 + 1]; c[5] += r.b[H0 + 2]; }
   console.log('careers by drives over expected:', Object.keys(car).sort((a, b) => (car[b][1] - car[b][2]) - (car[a][1] - car[a][2])).slice(0, 10).map(k => `${names[k][0]} ${car[k][1]}/${car[k][0]} +${(car[k][1] - car[k][2]).toFixed(1)}`).join(', '));

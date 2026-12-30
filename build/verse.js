@@ -78,10 +78,12 @@ const BOX_NUM = ['week', 'completions', 'attempts', 'passing_yards', 'passing_td
 const low = s => s.toLowerCase().replace(' tds', ' touchdowns');
 const HSTATS = { passing_yards: 'Passing yards', passing_tds: 'Passing TDs', rushing_yards: 'Rushing yards', rushing_tds: 'Rushing TDs', receiving_yards: 'Receiving yards', receptions: 'Receptions', receiving_tds: 'Receiving TDs', def_sacks: 'Sacks' };
 
+// the owner's film calls on whose turnover a play was (build/film-grades.csv); the rule itself is in build/brady.js
+const FILM = BR.film(__dirname);
 async function loadReal(season) {
   const plays = [], box = [];
   const gz = await getBuf(`${REL}/pbp/play_by_play_${season}.csv.gz`); if (!gz) throw new Error('no play-by-play for ' + season);
-  csv(zlib.gunzipSync(gz).toString('utf8'), get => { const p = {}; for (const c of PBP_COLS) { const v = get(c); p[c] = NUMS.has(c) ? num(v) : (v === 'NA' || v === undefined ? null : v); } p.passer_id = p.passer_id || p.passer_player_id; p.passer = p.passer || p.passer_player_name; p.rusher_id = p.rusher_id || p.rusher_player_id; p.rusher = p.rusher || p.rusher_player_name; p.receiver_id = p.receiver_id || p.receiver_player_id; p.receiver = p.receiver || p.receiver_player_name; BR.tdFloor(p, BR.scoredBy(p.touchdown, get('td_team'), p.posteam, p.defteam)); plays.push(p); });
+  csv(zlib.gunzipSync(gz).toString('utf8'), get => { const p = {}; for (const c of PBP_COLS) { const v = get(c); p[c] = NUMS.has(c) ? num(v) : (v === 'NA' || v === undefined ? null : v); } p.passer_id = p.passer_id || p.passer_player_id; p.passer = p.passer || p.passer_player_name; p.rusher_id = p.rusher_id || p.rusher_player_id; p.rusher = p.rusher || p.rusher_player_name; p.receiver_id = p.receiver_id || p.receiver_player_id; p.receiver = p.receiver || p.receiver_player_name; BR.tdFloor(p, BR.scoredBy(p.touchdown, get('td_team'), p.posteam, p.defteam)); BR.turnover(p, get, FILM.marks); plays.push(p); });
   const readBox = (text, out, yr) => csv(text, get => { if (get('season_type') !== 'REG') return; const b = { season: yr, season_type: 'REG', team: get('team'), opponent_team: get('opponent_team'), player_id: get('player_id'), player_display_name: get('player_display_name'), position: get('position'), headshot_url: get('headshot_url') }; for (const c of BOX_NUM) b[c] = num(get(c)) || 0; out.push(b); });
   const cur = await getBuf(`${REL}/stats_player/stats_player_week_${season}.csv`); if (cur) readBox(cur.toString('utf8'), box, season);
   return { plays, box, history: async each => { for (let y = FIRST; y < season; y++) { const b = await getBuf(`${REL}/stats_player/stats_player_week_${y}.csv`); if (!b) continue; const rows = []; readBox(b.toString('utf8'), rows, y); each(rows, y); } } };
@@ -119,7 +121,7 @@ module.exports = async function (OUT, season, useMock) {
   const add = (s, p) => { s.n++; s.epa += p.epa; s.suc += p.success || 0; s.wpa += p.wpa || 0; s.yds += p.yards_gained || 0; if (p.pass === 1) { s.pn++; s.pepa += p.epa; if ((p.yards_gained || 0) >= 20) s.expl++; } else { s.rn++; s.repa += p.epa; if ((p.yards_gained || 0) >= 10) s.expl++; } if (clutch(p)) { s.cn++; s.cepa += p.epa; s.cwpa += p.wpa || 0; } if (garbage(p)) s.gepa += p.epa; if (p.interception === 1 || p.fumble_lost === 1) s.to++; if (p.sack === 1) s.sk++; if (p.third_down_converted === 1) { s.t3++; s.t3c++; } else if (p.third_down_failed === 1) s.t3++; };
   const TG = {}; teams.forEach(t => { TG[t] = {}; });
   const PG = {}; // player-game from play-by-play
-  const pg = (id, name, team, opp, g) => { const k = id + '|' + g.week; return PG[k] || (PG[k] = { id, name, team, opp, week: g.week, gid: g.id, db: 0, dbEpa: 0, dbWpa: 0, dbSuc: 0, cp: 0, cpN: 0, car: 0, rEpa: 0, rWpa: 0, tgt: 0, tEpa: 0, tWpa: 0, cWpa: 0, gEpa: 0, pEpa: 0, gPos: 0 }); };
+  const pg = (id, name, team, opp, g) => { const k = id + '|' + g.week; return PG[k] || (PG[k] = { id, name, team, opp, week: g.week, gid: g.id, db: 0, dbEpa: 0, dbWpa: 0, dbSuc: 0, cp: 0, cpN: 0, car: 0, rEpa: 0, rWpa: 0, tgt: 0, tEpa: 0, tWpa: 0, cWpa: 0, gEpa: 0, pEpa: 0, gPos: 0, out: 0, outWpa: 0 }); };
   for (const g of G) {
     const o = { [g.home]: { off: blank(), def: blank() }, [g.away]: { off: blank(), def: blank() } };
     let minH = 1, maxH = 0, minHq = 1, maxHq = 1, exc = 0; const wp = [], big = [];
@@ -128,7 +130,10 @@ module.exports = async function (OUT, season, useMock) {
       if (p.wpa !== null && p.posteam) { exc += Math.abs(p.wpa); if (Math.abs(p.wpa) >= 0.08 && p.desc) big.push({ w: r3(p.wpa), team: p.posteam, q: p.qtr, d: clean(p.desc) }); }
       if (!real(p) || !o[p.posteam] || !o[p.defteam]) continue;
       add(o[p.posteam].off, p); add(o[p.defteam].def, p);
-      if (p.qb_dropback === 1 && p.passer_id) { const x = pg(p.passer_id, p.passer, p.posteam, p.defteam, g); x.db++; x.dbEpa += p.epa; x.dbWpa += p.wpa || 0; x.dbSuc += p.success || 0; if (p.cpoe !== null) { x.cp += p.cpoe; x.cpN++; } if (clutch(p)) x.cWpa += p.wpa || 0; if (garbage(p)) x.gEpa += p.epa; if (p.epa > 0) { x.pEpa += p.epa; if (garbage(p)) x.gPos += p.epa; } }
+      // a turnover that was not the passer's or the runner's (a teammate lost the ball after the catch or a lateral, or film says so): the play is
+      // left out of his WPA, EPA and every rate; what it would have cost him is kept beside the totals. The team and the player who lost it keep it.
+      if (p.nq === 1 && (p.qb_dropback === 1 ? p.passer_id : p.rusher_id)) { const x = p.qb_dropback === 1 ? pg(p.passer_id, p.passer, p.posteam, p.defteam, g) : pg(p.rusher_id, p.rusher, p.posteam, p.defteam, g); x.out++; x.outWpa += p.wpa || 0; }
+      else if (p.qb_dropback === 1 && p.passer_id) { const x = pg(p.passer_id, p.passer, p.posteam, p.defteam, g); x.db++; x.dbEpa += p.epa; x.dbWpa += p.wpa || 0; x.dbSuc += p.success || 0; if (p.cpoe !== null) { x.cp += p.cpoe; x.cpN++; } if (clutch(p)) x.cWpa += p.wpa || 0; if (garbage(p)) x.gEpa += p.epa; if (p.epa > 0) { x.pEpa += p.epa; if (garbage(p)) x.gPos += p.epa; } }
       else if (p.rush === 1 && p.rusher_id) { const x = pg(p.rusher_id, p.rusher, p.posteam, p.defteam, g); x.car++; x.rEpa += p.epa; x.rWpa += p.wpa || 0; if (clutch(p)) x.cWpa += p.wpa || 0; if (p.epa > 0) { x.pEpa += p.epa; if (garbage(p)) x.gPos += p.epa; } }
       if (p.pass === 1 && p.receiver_id) { const x = pg(p.receiver_id, p.receiver, p.posteam, p.defteam, g); x.tgt++; x.tEpa += p.epa; x.tWpa += p.wpa || 0; }
     }
@@ -150,11 +155,11 @@ module.exports = async function (OUT, season, useMock) {
   const HI = ['ppg', 'ypg', 'oEpa', 'oSuc', 'oPass', 'oRush', 'oExpl', 'o3', 'oWpa', 'oClutch', 'oClutchWpa', 'dTo', 'dSk', 'dWpa', 'net'], LO = ['papg', 'yapg', 'oTo', 'dEpa', 'dSuc', 'dPass', 'dRush', 'dExpl', 'd3', 'dClutch'];
   const RK = {}; for (const k of HI.concat(LO)) { const s = teams.slice().sort((a, b) => HI.includes(k) ? TM[b][k] - TM[a][k] : TM[a][k] - TM[b][k]); s.forEach((t, i) => { (RK[t] = RK[t] || {})[k] = i + 1; }); }
   /* ---- season player metrics ---- */
-  const PS = {}; for (const k in PG) { const x = PG[k], s = PS[x.id] || (PS[x.id] = { id: x.id, name: x.name, g: 0, db: 0, dbEpa: 0, dbWpa: 0, dbSuc: 0, cp: 0, cpN: 0, car: 0, rEpa: 0, rWpa: 0, tgt: 0, tEpa: 0, tWpa: 0, cWpa: 0, gEpa: 0, pEpa: 0, gPos: 0, py: 0, ptd: 0, int: 0, cmp: 0, att: 0, ry: 0, rtd: 0, rec: 0, recy: 0, rectd: 0 }); s.g++; for (const f of ['db', 'dbEpa', 'dbWpa', 'dbSuc', 'cp', 'cpN', 'car', 'rEpa', 'rWpa', 'tgt', 'tEpa', 'tWpa', 'cWpa', 'gEpa', 'pEpa', 'gPos']) s[f] += x[f]; }
+  const PS = {}; for (const k in PG) { const x = PG[k], s = PS[x.id] || (PS[x.id] = { id: x.id, name: x.name, g: 0, db: 0, dbEpa: 0, dbWpa: 0, dbSuc: 0, cp: 0, cpN: 0, car: 0, rEpa: 0, rWpa: 0, tgt: 0, tEpa: 0, tWpa: 0, cWpa: 0, gEpa: 0, pEpa: 0, gPos: 0, out: 0, outWpa: 0, py: 0, ptd: 0, int: 0, cmp: 0, att: 0, ry: 0, rtd: 0, rec: 0, recy: 0, rectd: 0 }); s.g++; for (const f of ['db', 'dbEpa', 'dbWpa', 'dbSuc', 'cp', 'cpN', 'car', 'rEpa', 'rWpa', 'tgt', 'tEpa', 'tWpa', 'cWpa', 'gEpa', 'pEpa', 'gPos', 'out', 'outWpa']) s[f] += x[f]; }
   box.forEach(b => { const s = PS[b.player_id]; if (!s) return; s.py += b.passing_yards || 0; s.ptd += b.passing_tds || 0; s.int += b.passing_interceptions || 0; s.cmp += b.completions || 0; s.att += b.attempts || 0; s.ry += b.rushing_yards || 0; s.rtd += b.rushing_tds || 0; s.rec += b.receptions || 0; s.recy += b.receiving_yards || 0; s.rectd += b.receiving_tds || 0; });
   const info = id => meta[id] || { name: (PS[id] || {}).name || id, pos: '', head: '', team: '' };
   const minDb = Math.max(60, 14 * doneWeeks.length);
-  const qbs = Object.values(PS).filter(s => s.db >= minDb).map(s => { const m = info(s.id), tot = s.dbEpa + s.rEpa, plays2 = s.db + s.car; return { id: s.id, name: m.name, team: m.team, head: m.head, g: s.g, db: s.db, epa: r3(tot / plays2), wpa: r3(s.dbWpa + s.rWpa), wpaPer: r3(100 * (s.dbWpa + s.rWpa) / plays2), suc: r3(s.dbSuc / s.db), cpoe: s.cpN ? r1(s.cp / s.cpN) : null, clutchWpa: r3(s.cWpa), garb: r3(s.gEpa), garbShare: s.pEpa > 0 ? r3(s.gPos / s.pEpa) : null, cmp: s.cmp, att: s.att, yds: s.py, td: s.ptd, int: s.int, ry: s.ry, rtd: s.rtd }; });
+  const qbs = Object.values(PS).filter(s => s.db >= minDb).map(s => { const m = info(s.id), tot = s.dbEpa + s.rEpa, plays2 = s.db + s.car; return { id: s.id, name: m.name, team: m.team, head: m.head, g: s.g, db: s.db, epa: r3(tot / plays2), wpa: r3(s.dbWpa + s.rWpa), wpaPer: r3(100 * (s.dbWpa + s.rWpa) / plays2), suc: r3(s.dbSuc / s.db), cpoe: s.cpN ? r1(s.cp / s.cpN) : null, clutchWpa: r3(s.cWpa), garb: r3(s.gEpa), garbShare: s.pEpa > 0 ? r3(s.gPos / s.pEpa) : null, cmp: s.cmp, att: s.att, yds: s.py, td: s.ptd, int: s.int, ry: s.ry, rtd: s.rtd, out: s.out ? [s.out, r3(s.outWpa)] : undefined }; });
   const z = (list, f) => { const m = sum(list, f) / list.length, sd = Math.sqrt(sum(list, x => (f(x) - m) ** 2) / list.length) || 1; return x => (f(x) - m) / sd; };
   if (qbs.length > 3) { const ze = z(qbs, q => q.epa), zw = z(qbs, q => q.wpaPer); qbs.forEach(q => { q.gap = r3(zw(q) - ze(q)); }); const e = qbs.slice().sort((a, b) => b.epa - a.epa), w = qbs.slice().sort((a, b) => b.wpa - a.wpa), c = qbs.slice().sort((a, b) => b.clutchWpa - a.clutchWpa); qbs.forEach(q => { q.epaRk = e.indexOf(q) + 1; q.wpaRk = w.indexOf(q) + 1; q.clutchRk = c.indexOf(q) + 1; }); }
   const rbs = Object.values(PS).filter(s => s.car >= Math.max(30, 6 * doneWeeks.length) && info(s.id).pos !== 'QB').map(s => { const m = info(s.id); return { id: s.id, name: m.name, team: m.team, head: m.head, pos: m.pos, g: s.g, car: s.car, yds: s.ry, td: s.rtd, epa: r3(s.rEpa / s.car), wpa: r3(s.rWpa), rec: s.rec, recy: s.recy }; });
@@ -171,7 +176,7 @@ module.exports = async function (OUT, season, useMock) {
     const done = new Set(G.map(g => g.id)), feed = plays.filter(p => done.has(p.game_id)).map(p => [p, 0]).concat(post.filter(p => p.home_score !== null).map(p => [p, 1]));
     const tr = BR.tracker(); for (const [p] of feed) tr.push(p);
     const D = tr.end(); for (const d of D.values()) d.cost = BR.isLive(d.wp0) && d.gsr !== null && d.qtr !== null ? BR.costOf(d.wp0, LV.mf[BR.dCell(d.wp0, d.gsr, d.qtr)] / 1000) : -1;
-    const row = (pid, stage) => rows[pid + '|' + stage] || (rows[pid + '|' + stage] = { pid, t: stage, n: 0, b: new Array(BR.ROW).fill(0) });
+    const row = (pid, stage) => rows[pid + '|' + stage] || (rows[pid + '|' + stage] = { pid, t: stage, n: 0, b: new Array(BR.ROW).fill(0), o: [0, 0] });   // o: drives and snaps left out of his record
     const game = (pid, p, stage) => bgame[pid + '|' + p.game_id] || (bgame[pid + '|' + p.game_id] = { pid, t: stage, gid: p.game_id, w: p.week, tm: p.posteam, opp: p.defteam, d: [0, 0, 0, 0], n: 0, won: 0, exp: 0, epa: 0, wpa: 0, s: new Array(BK).fill(0), cue: [] });
     // the quarterback's graded snaps: who took the most on each drive, and which came on a must-have drive
     for (const [p, stage] of feed) {
@@ -182,29 +187,32 @@ module.exports = async function (OUT, season, useMock) {
       if (!BR.isLive(p.wp)) continue; row(pid, stage).n++;
       if (!BR.mustHave(dv, BAR) || !BR.needs(p.score_differential)) continue;
       const c = BR.cellOf(p.wp, p.game_seconds_remaining, p.qtr, p.down, p.ydstogo, p.yardline_100), st = BR.stake(p.wp, LV.up[c] / 1000, LV.dn[c] / 1000);
-      snaps.push({ p, pid, stage, dv, e: LV.exp[c] / 1000, ok: p.epa > 0 ? 1 : 0, hinge: st.share >= HBAR, share: st.share });
+      snaps.push({ p, pid, stage, dv, e: LV.exp[c] / 1000, ok: p.epa > 0 ? 1 : 0, hinge: st.share >= HBAR, share: st.share, out: p.nq === 1 });   // out: a teammate's turnover, in nobody's record
     }
-    const mh = Array.from(D.values()).filter(d => BR.mustHave(d, BAR) && d.by); for (const d of mh) { d.pid = BR.credit(d.by); d.pts = BR.scored(d.res) ? 1 : 0; d.td = d.res === 'Touchdown' ? 1 : 0; d.x = LV.dexp[BR.sCell(d)] / 1000; }
+    const mh = Array.from(D.values()).filter(d => BR.mustHave(d, BAR) && d.by); for (const d of mh) { d.pid = BR.credit(d.by); d.pts = BR.scored(d.res) ? 1 : 0; d.td = d.res === 'Touchdown' ? 1 : 0; d.x = LV.dexp[BR.sCell(d)] / 1000; d.out = BR.endedByOther(d, d.pid) ? 1 : 0; }
+    // a drive that ended on a turnover its quarterback did not commit, and a snap a teammate turned over, are left out of the record and of the expectation
+    const mhQ = mh.filter(d => !d.out), counted = snaps.filter(x => !x.out);
     // grade this season against this season: scale the all-era expectations by what the league has actually done
-    const ratio = (a, b) => b > 0 ? Math.round(1000 * a / b) / 1000 : 1, sumOf = (a, f) => a.reduce((t, x) => t + f(x), 0), hs = snaps.filter(x => x.hinge);
-    const era = [ratio(sumOf(mh, d => d.pts), sumOf(mh, d => d.x)), ratio(sumOf(hs, x => x.ok), sumOf(hs, x => x.e)), ratio(sumOf(snaps, x => x.ok), sumOf(snaps, x => x.e))];
+    const ratio = (a, b) => b > 0 ? Math.round(1000 * a / b) / 1000 : 1, sumOf = (a, f) => a.reduce((t, x) => t + f(x), 0), hs = counted.filter(x => x.hinge);
+    const era = [ratio(sumOf(mhQ, d => d.pts), sumOf(mhQ, d => d.x)), ratio(sumOf(hs, x => x.ok), sumOf(hs, x => x.e)), ratio(sumOf(counted, x => x.ok), sumOf(counted, x => x.e))];
     for (const x of snaps) { const r = row(x.pid, x.stage), g = game(x.pid, x.p, x.stage), tag = (x.hinge ? 'hinge snap, ' : '') + (x.ok ? 'won' : 'lost'), cue = X.cue(x.p, tag);
+      if (x.out) { r.o[1]++; (x.dv.log = x.dv.log || []).push([X.cue(x.p, ''), x.hinge ? 1 : 0, -1, Math.round(100 * x.share), x.p.toName || '']); continue; }   // listed on the drive, counted nowhere
       BR.tally(r.b, A0, x.p, x.ok, x.e * era[2]); g.cue.push(cue); (x.dv.log = x.dv.log || []).push([X.cue(x.p, ''), x.hinge ? 1 : 0, x.ok, Math.round(100 * x.share)]); x.dv.wpa = (x.dv.wpa || 0) + x.p.wpa;
       if (FT && !x.stage) { const c = FT.M.get(x.p.game_id + '|' + x.p.play_id); if (c !== undefined) X.chartTally(chart[x.pid] || (chart[x.pid] = new Array(X.CH_LEN).fill(0)), c, x.ok); }
       if (!x.hinge) continue; BR.tally(r.b, H0, x.p, x.ok, x.e * era[1]); g.n++; g.won += x.ok; g.exp += x.e * era[1]; g.epa += x.p.epa; g.wpa += x.p.wpa; BR.tally(g.s, 0, x.p, x.ok, x.e * era[1]); }
-    for (const d of mh) { const r = row(d.pid, d.stage), g = game(d.pid, d.p0, d.stage), e = d.x * era[0]; r.b[0]++; r.b[1] += d.pts; r.b[2] += e; r.b[3] += d.td; g.d[0]++; g.d[1] += d.pts; g.d[2] += e; g.d[3] += d.td; }
+    for (const d of mh) { const r = row(d.pid, d.stage), g = game(d.pid, d.p0, d.stage), e = d.x * era[0]; if (d.out) { r.o[0]++; continue; } r.b[0]++; r.b[1] += d.pts; r.b[2] += e; r.b[3] += d.td; g.d[0]++; g.d[1] += d.pts; g.d[2] += e; g.d[3] += d.td; }
     // everything is rounded here the way it is written to the file, so a story and a table can never disagree by a decimal
     for (const k in bgame) { bgame[k].exp = r10(bgame[k].exp); bgame[k].d[2] = r10(bgame[k].d[2]); } for (const k in rows) rows[k].b = BR.round(rows[k].b);
     const blk = (b, o) => ({ n: b[o], won: b[o + 1], exp: b[o + 2], epa: b[o + 3], wpa: b[o + 4], cmp: b[o + 5], att: b[o + 6], yds: b[o + 7], td: b[o + 8], int: b[o + 9], sk: b[o + 10] });
     const at = r => ({ d: { n: r.b[0], won: r.b[1], exp: r.b[2], td: r.b[3] }, h: blk(r.b, H0), a: blk(r.b, A0) });
     const hg = BH.games.best.map(x => x[7] - x[8]);   // drives over expected in the best games since 1999, to place this season's
     const reg = {}; for (const k in rows) if (!rows[k].t) reg[rows[k].pid] = rows[k];
-    const drives = mh.filter(d => !d.stage).map(d => { const L = d.log || []; return { tm: d.p0.posteam, qb: info(d.pid).name, w: d.p0.week, opp: d.p0.defteam, t: when(d.qtr, d.gsr), sd: d.sd, cost: Math.round(100 * d.cost), res: d.res, pts: d.pts, n: L.length, won: L.filter(x => x[2]).length, h: L.filter(x => x[1]).length, hw: L.filter(x => x[1] && x[2]).length, wpa: r3(d.wpa || 0), s: L }; });
+    const drives = mh.filter(d => !d.stage).map(d => { const L = d.log || []; return { tm: d.p0.posteam, qb: info(d.pid).name, w: d.p0.week, opp: d.p0.defteam, t: when(d.qtr, d.gsr), sd: d.sd, cost: Math.round(100 * d.cost), res: d.res, pts: d.pts, n: L.filter(x => x[2] >= 0).length, won: L.filter(x => x[2] === 1).length, h: L.filter(x => x[1] && x[2] >= 0).length, hw: L.filter(x => x[1] && x[2] === 1).length, wpa: r3(d.wpa || 0), s: L, out: d.out ? [d.to.name || '', d.to.kind, d.to.mark ? 1 : 0] : undefined }; });
     brady = { cues: Object.fromEntries(Object.values(bgame).filter(x => !x.t).map(x => [x.pid + '|' + x.w, x.cue])), rows: reg, games: Object.values(bgame).filter(x => !x.t), drives, at, bar: BAR, hbar: HBAR, hist: BH, gameRank: v => { let r = 1; for (const h of hg) if (h > v) r++; return r <= hg.length ? r : null; } };
     const names = Object.assign({}, BH.names);
     for (const k in rows) { const pid = rows[k].pid, m = info(pid); names[pid] = [m.name, m.head || (names[pid] || [])[1] || '']; }
     fs.writeFileSync(path.join(OUT, 'data', 'brady.json'), JSON.stringify(Object.assign({}, BH, { season, names, era: Object.assign({}, BH.era, { [season]: era }),
-      rows: BH.rows.concat(Object.values(rows).map(r => [r.pid, season, r.t, info(r.pid).team, r.n].concat(r.b))),
+      rows: BH.rows.concat(Object.values(rows).map(r => [r.pid, season, r.t, info(r.pid).team, r.n].concat(r.b, r.o))),
       chart: FT ? { week: FT.week, labels: X.CHART, q: chart } : null,
       cur: Object.values(bgame).map(x => [x.pid, season, x.w, x.t, x.tm, x.opp, x.d[0], x.d[1], x.d[2], x.d[3], x.n, x.won, x.exp, r100(x.wpa)]) })));
     qbs.forEach(q => { const r = reg[q.id]; if (!r) return; const a = at(r); q.bd = [a.d.n, a.d.won, a.d.exp, a.d.td]; q.br = [a.h.n, a.h.won, a.h.exp, r3(a.h.epa), a.h.wpa]; q.bs = [a.h.cmp, a.h.att, a.h.yds, a.h.td, a.h.int, a.h.sk]; });

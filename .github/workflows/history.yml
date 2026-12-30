@@ -1,11 +1,12 @@
 name: Brady Reps history
 # Re-estimates the Brady Reps table and the all-time record from every completed season of nflverse play-by-play,
 # rebuilds the quarterback career file behind the QB cards, and commits build/history if anything changed.
-# Runs when the method changes, on demand, and each July once the finished season counts as history.
+# Runs when the method changes, when a film call on a turnover is added (build/film-grades.csv takes plays out of a
+# quarterback's record), on demand, and each July once the finished season counts as history.
 on:
   push:
     branches: [main]
-    paths: ["build/brady.js", "build/brady-history.js", "build/careers.js", "build/careers-history.js", "build/elo.js", "build/history/comebacks-pre1999.csv"]
+    paths: ["build/brady.js", "build/brady-history.js", "build/careers.js", "build/careers-history.js", "build/elo.js", "build/history/comebacks-pre1999.csv", "build/film-grades.csv"]
   schedule:
     - cron: "37 5 3 7 *"
   workflow_dispatch:

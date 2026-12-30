@@ -1,9 +1,15 @@
-# Film grades for the read on a snap, from watching the play. The build averages each one with the charting read.
-# One line per snap:   game_id,play_id,grade,note
-#   game_id  the nflverse game id (for example 2026_03_LA_DEN)
-#   play_id  the play's number in the nflverse play-by-play
-#   grade    0 to 100: was it the right read and the right throw for the coverage
-#   note     optional, a few words on why
-# Nobody types the ids by hand: grade a snap in the box on its play card, then "Copy my film grades" on a team page
-# gives every graded snap as a line ready to paste below.
-game_id,play_id,grade,note
+# Film calls, from watching the play. Two things can be recorded for a snap, together or alone.
+# One line per snap:   game_id,play_id,grade,turnover,note
+#   game_id   the nflverse game id (for example 2026_03_LA_DEN)
+#   play_id   the play's number in the nflverse play-by-play
+#   grade     0 to 100, or empty: was it the right read and the right throw for the coverage.
+#             The build averages it with the charting read on the play card.
+#   turnover  not_his, his, or empty: whose turnover the play was, when film disagrees with the play-by-play.
+#             The play-by-play charges an interception to the passer and a lost fumble to the first player who fumbled.
+#             not_his takes the play out of the quarterback's WPA, EPA, hinge snaps and grades, and takes a must-have drive
+#             it ended out of his drive record (a pass that went through the receiver's hands, a snap over his head).
+#             his puts a teammate's fumble back on him (a pitch or handoff he put on the ground).
+#   note      optional, a few words on why
+# Nobody types the ids by hand: grade a snap or mark a turnover in the box on its play card, then "Copy my film calls"
+# on a team page gives every one as a line ready to paste below.
+game_id,play_id,grade,turnover,note

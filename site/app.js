@@ -29,21 +29,48 @@
   const meter = (a, b, extra) => `<span class="meter"><em><b style="width:${Math.max(a ? 1.5 : 0, 100 * a / b)}%"></b></em><span class="num">In: ${fmt(a)} of ${fmt(b)} ${unit()} · ${pc(a / b)}${extra ? ' · ' + extra : ''}</span></span>`;
   const unit = () => D.exact ? 'combinations' : 'simulations';
 
-  /* tabs + routing */
+  /* ---------- navigation: two rows, the same shape everywhere. The first picks the section, the second the page inside it ---------- */
+  const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const area = () => slug === 'verse' || slug === 'nfl' || slug === 'glossary' ? slug : 'college';
   function drawTabs() {
-    const pill = (k, l) => `<button class="tab cfp" data-s="${k}" aria-pressed="${slug === k}">${l}</button>`, inConf = INDEX.confs.some(c => c.slug === slug);
-    $('tabs').innerHTML = (INDEX.verse ? pill('verse', 'NFL Verse') : '') + (INDEX.nfl ? pill('nfl', 'NFL Playoffs') : '') + pill('cfp', 'CFP') +
-      `<select id="confsel" class="v-sel${inConf ? ' on' : ''}" aria-label="College conference"><option value="">College conferences…</option>${INDEX.confs.map(c => `<option value="${c.slug}" ${slug === c.slug ? 'selected' : ''}>${c.name}</option>`).join('')}</select>`;
+    const pill = (k, l, on) => `<button class="tab" data-s="${k}" aria-pressed="${on}">${l}</button>`, a = area();
+    $('tabs').innerHTML = (INDEX.verse ? pill('verse', 'NFL Verse', a === 'verse') : '') + (INDEX.nfl ? pill('nfl', 'NFL Playoffs', a === 'nfl') : '') + pill('cfp', 'College', a === 'college');
+    // college lists the playoff and every conference; the Verse draws its own second row (CC.subnav); the playoff page has its division row
+    if (a === 'college') subnav([['cfp', 'Playoff odds']].concat(INDEX.confs.map(c => [c.slug, c.name])), slug, k => go(k)); else if (a !== 'verse') subnav(null);
   }
-  $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) go(b.dataset.s); });
-  $('tabs').addEventListener('change', e => { if (e.target.id === 'confsel' && e.target.value) go(e.target.value); });
-  let lastHash = '';
-  function setHash(h) { lastHash = h; try { history.replaceState(null, '', '#' + h); } catch (e) { location.hash = h; } try { localStorage.setItem('champcalc', h); } catch (e) { } }
-  function go(s, teamId, animate) {
-    if (flying) flying();
-    if (s === 'verse' && INDEX.verse) { slug = 'verse'; drawTabs(); if (!cache.verse) view.innerHTML = '<p class="loading">Loading NFL Verse…</p>'; return Promise.all([load('verse'), INDEX.nfl ? load('nfl').catch(() => null) : null]).then(() => { window.Verse.init(teamId); }).catch(fail); }
+  let subPick = null;
+  function subnav(items, active, onPick) {
+    const el = $('subnav'); if (!items || !items.length) { el.hidden = true; el.innerHTML = ''; subPick = null; return; }
+    subPick = onPick; el.hidden = false; el.innerHTML = items.map(x => `<button class="tab" data-k="${esc(x[0])}" aria-pressed="${x[0] === active}">${esc(x[1])}</button>`).join('');
+    const on = el.querySelector('[aria-pressed="true"]'); el.scrollLeft = on ? Math.max(0, on.offsetLeft - el.clientWidth / 2 + on.offsetWidth / 2) : 0; edges(el);
+  }
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) { go(b.dataset.s); window.scrollTo(0, 0); } });
+  $('subnav').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b && subPick) { subPick(b.dataset.k); window.scrollTo(0, 0); } });
+  // the bar's breadcrumb: the section, then the page
+  function crumb(sec, page) { $('crumb').innerHTML = esc(sec) + (page ? ` <i>/</i> <b>${esc(page)}</b>` : ''); }
+  /* History. Every page change is one entry, so Back returns to the page before and to the place on it.
+     The first page shown, and a page reached with Back or Forward, take over the entry they arrive on instead of adding one. */
+  let lastHash = '', takeOver = true, sy = 0, sh = 0, restoring = false, saveT = 0;
+  try { history.scrollRestoration = 'manual'; } catch (e) { }
+  function setHash(h) {
+    if (h === lastHash) { takeOver = false; frozen = false; return; }
+    try { if (takeOver || !lastHash) history.replaceState(history.state, '', '#' + h); else { history.replaceState(Object.assign({}, history.state, { y: sy, h: sh }), ''); history.pushState(null, '', '#' + h); } } catch (e) { location.hash = h; }
+    takeOver = false; frozen = false; lastHash = h; try { localStorage.setItem('champcalc', h); } catch (e) { }
+  }
+  // Each entry remembers how far down its page the reader was, and how tall the page was then (kept up to date as they scroll).
+  function keep() { if (frozen || restoring || !lastHash) return; try { history.replaceState(Object.assign({}, history.state, { y: sy, h: sh }), ''); } catch (e) { } }
+  // Back at a page: once it has grown back to the height it had, return to the same place. A touch or a wheel cancels it. No saved place: the top.
+  function restore(st) {
+    const y = st && st.y, h = st && st.h; if (!y) { restoring = false; window.scrollTo(0, 0); return; }
+    restoring = true; let n = 0; const done = () => { clearInterval(t); restoring = false; }, t = setInterval(() => { const H = document.documentElement.scrollHeight, max = H - window.innerHeight; if ((h ? H >= h - 24 : max >= y - 4) || ++n > 45) { window.scrollTo(0, Math.min(y, Math.max(0, max))); done(); } }, 60);
+    window.addEventListener('wheel', done, { once: true, passive: true }); window.addEventListener('touchstart', done, { once: true, passive: true });
+  }
+  function go(s, teamId, animate, extra) {
+    if (flying) flying(); frozen = true; setTimeout(() => { frozen = false; }, 4000);   // the place on the page being left is kept until the new page takes its history entry
+    if (s === 'verse' && INDEX.verse) { slug = 'verse'; drawTabs(); if (!cache.verse) view.innerHTML = '<p class="loading">Loading NFL Verse…</p>'; return Promise.all([load('verse'), INDEX.nfl ? load('nfl').catch(() => null) : null]).then(() => { window.Verse.init(teamId, extra); }).catch(fail); }
     if (s === 'nfl' && INDEX.nfl) { slug = 'nfl'; drawTabs(); if (!cache.nfl) view.innerHTML = '<p class="loading">Loading NFL…</p>'; return load('nfl').then(j => { N = j; nflInit(teamId, animate); }).catch(fail); }
-    if (s === 'cfp') { slug = 'cfp'; drawTabs(); setHash('cfp'); view.innerHTML = '<p class="loading">Loading playoff odds…</p>'; return load('cfp').then(j => { CFP = j; drawCFP(); }).catch(fail); }
+    if (s === 'glossary') { slug = 'glossary'; drawTabs(); return Promise.resolve(drawGloss(teamId)); }
+    if (s === 'cfp') { slug = 'cfp'; drawTabs(); setHash('cfp'); crumb('College', 'Playoff odds'); view.innerHTML = '<p class="loading">Loading playoff odds…</p>'; return load('cfp').then(j => { CFP = j; drawCFP(); }).catch(fail); }
     const meta = INDEX.confs.find(c => c.slug === s) || INDEX.confs[0];
     slug = meta.slug; drawTabs();
     if (!cache[slug]) view.innerHTML = '<p class="loading">Loading ' + meta.name + '…</p>';
@@ -53,7 +80,7 @@
       shell(); select(i, animate);
     }).catch(fail);
   }
-  const fail = e => { view.innerHTML = '<p class="loading">Could not load data (' + (e && e.message) + '). Try again in a minute.</p>'; };
+  const fail = e => { frozen = false; view.innerHTML = '<div class="empty">This page did not load (' + esc(e && e.message) + '). Check the connection and try again in a minute.</div>'; };
 
   /* conference page */
   const NOW = i => D.teams[i], left = i => D.rem.map((g, k) => ({ k, g })).filter(x => x.g[0] === i || x.g[1] === i);
@@ -247,7 +274,7 @@
   /* select + animation */
   function select(i, animate) {
     if (flying) flying();
-    cur = i; const t = D.teams[i], gone = dead(i); theme(palette(t)); setHash(D.slug + '-' + t.id); document.title = t.loc + ' · ' + D.name + ' paths · ChampCalc';
+    cur = i; const t = D.teams[i], gone = dead(i); theme(palette(t)); setHash(D.slug + '-' + t.id); crumb(D.name, t.loc); document.title = t.loc + ' · ' + D.name + ' paths · ChampCalc';
     drawPicker(); drawTop(i);
     ['s-paths', 's-tree', 's-guide'].forEach(id => { $(id).hidden = gone; });
     if (!gone) { drawPaths(i); drawTree(i); drawGuide(i); }
@@ -474,7 +501,7 @@
   }
   function nSelect(t, animate) {
     if (flying) flying();
-    ncur = t; const x = N.teams[t], gone = nGone(t); theme(palette(x)); setHash('nfl-' + x.id); document.title = x.loc + ' ' + x.nick + ' · NFL playoff paths · ChampCalc';
+    ncur = t; const x = N.teams[t], gone = nGone(t); theme(palette(x)); setHash('nfl-' + x.id); crumb('NFL Playoffs', x.loc + ' ' + x.nick); document.title = x.loc + ' ' + x.nick + ' · NFL playoff paths · ChampCalc';
     nPicker(); nTop(t);
     ['ns-seed', 'ns-paths', 'ns-tree', 'ns-guide'].forEach(id => { $(id).hidden = gone; });
     if (!gone) { nSeed(t); nPaths(t); nTree(t); nGuide(t); }
@@ -482,16 +509,171 @@
     if (animate) celebrate(x, gone, gone ? `The playoffs go on without ${x.loc} this year.` : '');
   }
 
-  window.CC = { palette, logo, pc, fmt, theme, view, setHash, load, lum: h => lum(rgb(h)), go: (a, b, c) => go(a, b, c), cache: k => cache[k] };
+  /* ---------- where you are on the page: its sections, the yard-marker strip, the rail, back to top ---------- */
+  let secs = [], secSig = '', tick = 0, spyAt = 0, spyT = 0, spyCur = null, frozen = false, scanT = 0, measT = 0;
+  const calm = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const label = h => { let t = ''; for (const n of h.childNodes) { if (n.nodeType === 3 || (n.nodeType === 1 && n.tagName !== 'SMALL')) t += n.textContent; } return t.replace(/\s+/g, ' ').trim(); };
+  const jump = id => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }); };
+  // a row or a table that runs off the side gets a fade at that edge
+  // on a wide screen a table that does not fit the column may use the empty space on both sides of it
+  function edges(el) { if (el.classList.contains('tbl') && !el.classList.contains('wide') && window.innerWidth >= 1280 && el.clientWidth >= 900 && el.scrollWidth - el.clientWidth > 4 && view.contains(el)) el.classList.add('wide');
+    const more = el.scrollWidth - el.clientWidth; el.classList.toggle('can-r', more > 4 && el.scrollLeft < more - 4); el.classList.toggle('can-l', more > 4 && el.scrollLeft > 4 && !el.classList.contains('tbl')); }   // a table keeps its first column crisp: it stays put, which says the same thing
+  document.addEventListener('scroll', e => { const t = e.target; if (t && t.classList && (t.classList.contains('tbl') || t.classList.contains('tabs') || t.classList.contains('toc'))) edges(t); }, true);
+  // read the page's sections off its h2s; with three or more, list them under the page header, in the rail on a wide screen, and in the index
+  function scan() {
+    document.querySelectorAll('.tbl, .tabs, .toc').forEach(edges);
+    const hs = Array.from(view.querySelectorAll('h2')).filter(h => h.offsetParent !== null);
+    hs.forEach((h, i) => { if (!h.id) h.id = 'sec-' + i + '-' + label(h).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30); });
+    secs = hs.map(h => ({ id: h.id, l: label(h), el: h })).filter(x => x.l);
+    const sig = secs.map(x => x.id + '|' + x.l).join('~'), toc = document.getElementById('toc'), want = secs.length >= 3;
+    if (sig !== secSig || !!toc !== want) {
+      secSig = sig; spyCur = null; if (toc) toc.remove();
+      const items = secs.map(x => `<button data-sec="${esc(x.id)}">${esc(x.l)}</button>`).join('');
+      if (want) { const n = document.createElement('nav'); n.className = 'toc'; n.id = 'toc'; n.setAttribute('aria-label', 'On this page'); n.innerHTML = '<span>On this page</span>' + items; const hd = view.querySelector('header'); if (hd && hd.parentNode) hd.insertAdjacentElement('afterend', n); else view.prepend(n); edges(n); }
+      const rail = $('rail'); rail.hidden = !want; rail.innerHTML = want ? '<h4>On this page</h4>' + items : '';
+    }
+    measure();
+  }
+  // a notch on the strip where each section starts
+  function measure() { const max = document.documentElement.scrollHeight - window.innerHeight; $('marks').innerHTML = max < 600 || secs.length < 2 ? '' : secs.map(x => { const y = x.el.getBoundingClientRect().top + window.scrollY - 74; return y > 60 && y < max ? `<u style="left:${(100 * y / max).toFixed(2)}%"></u>` : ''; }).join(''); paint(); }
+  function paint() {
+    tick = 0; const y = window.scrollY, H = document.documentElement.scrollHeight, max = H - window.innerHeight; if (!frozen && !restoring) { sy = y; sh = H; clearTimeout(saveT); saveT = setTimeout(keep, 220); }
+    $('fill').style.transform = 'scaleX(' + (max > 300 ? Math.min(1, y / max) : 0).toFixed(4) + ')'; $('totop').hidden = y < 1.2 * window.innerHeight;
+    const now = Date.now(); if (!secs.length) return; if (now - spyAt < 120) { clearTimeout(spyT); spyT = setTimeout(paint, 140); return; } spyAt = now;   // the last position always gets looked at
+    let cur = ''; for (const x of secs) { if (x.el.getBoundingClientRect().top <= 96) cur = x.id; else break; }
+    if (cur !== spyCur) { spyCur = cur; document.querySelectorAll('#toc button, #rail button').forEach(b => b.setAttribute('aria-current', b.dataset.sec === cur ? 'true' : 'false')); }
+  }
+  window.addEventListener('scroll', () => { if (!tick) tick = requestAnimationFrame(paint); }, { passive: true });
+  window.addEventListener('resize', () => { clearTimeout(scanT); scanT = setTimeout(scan, 160); });
+  new MutationObserver(() => { clearTimeout(scanT); scanT = setTimeout(scan, 140); }).observe(view, { childList: true, subtree: true });
+  if (window.ResizeObserver) new ResizeObserver(() => { clearTimeout(measT); measT = setTimeout(measure, 220); }).observe(view);
+  document.addEventListener('click', e => { const b = e.target.closest('[data-sec]'); if (!b) return; const id = b.dataset.sec; if (ixOpen) { closeIx(); setTimeout(() => jump(id), 80); } else jump(id); });
+  $('totop').onclick = () => window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
+
+  /* ---------- definitions: every number the site uses, in plain words ---------- */
+  // [key, term, what it means, where to see it (hash, label), extra words to find it by]
+  const GLOSS = [
+    ['Points and win probability', [
+      ['epa', 'EPA', 'Expected points added. Every down, distance and spot on the field is worth some number of points on average. EPA is how far one play moved that number. It counts a touchdown in a blowout the same as one in a tie game.', ['verse-wpa', 'WPA vs EPA'], 'expected points added epa per play'],
+      ['wpa', 'WPA', 'Win probability added. How much a play changed the team\'s chance of winning, in wins: +0.25 is a quarter of a win. Points scored when a game is already decided barely move it, so it does not reward garbage time. Two things are taken out of a quarterback\'s WPA here: no touchdown counts against the team that scored it, and a turnover that was not his is left out.', ['verse-wpa', 'WPA vs EPA'], 'win probability added'],
+      ['success', 'Success rate', 'The share of plays that raised expected points.', ['verse-teams', 'Team stats'], 'successful plays'],
+      ['cpoe', 'CPOE', 'Completion percentage over expected. How often a quarterback completes passes compared with what the depth and situation of his throws predict, in percentage points.', ['verse-players', 'Players'], 'completion percentage over expected accuracy'],
+      ['clutch', 'Clutch', 'The fourth quarter or overtime with the score within eight points.', ['verse-teams', 'Team stats'], 'late close one score'],
+      ['garbage', 'Garbage time', 'Plays run with one team above a 95% chance to win. EPA piles up there; WPA does not.', ['verse-wpa', 'WPA vs EPA'], 'blowout empty production'],
+      ['adjusted', 'Adjusted for defenses faced', 'A quarterback\'s EPA per dropback minus what the defenses he played usually allow. Each defense is measured by what it gave up to every other quarterback.', ['verse-players', 'Players'], 'opponent adjusted strength of defenses']]],
+    ['Brady Drives', [
+      ['drive', 'Must-have drive', 'A possession a team has to have: tied or behind by up to two scores, both teams still holding at least a 5% chance, and coming up empty would cost about 22% of the team\'s chance to win or more. That bar is what 95% of real fourth-quarter comeback chances carry. The drive is won when it ends in a touchdown or field goal, and it goes on the record of the quarterback who took the most snaps.', ['verse-brady', 'Brady Drives'], 'brady drive rep must have drives'],
+      ['cost', 'Empty-drive cost', 'How much of a team\'s chance to win is gone, on average, when a drive that starts from that win probability and clock ends without points.', ['verse-brady', 'Brady Drives'], 'cost of an empty drive stakes'],
+      ['hinge', 'Hinge snap', 'A quarterback snap on a must-have drive with about 27% or more of the team\'s remaining chance to win riding on that one play. What rides on a snap is the gap between the win probability after winning it and after losing it. A hinge snap is won when the play raised expected points.', ['verse-brady', 'Brady Drives'], 'hinge snaps leverage high leverage'],
+      ['expected', 'Expected, and over expected', 'What quarterbacks of the same season got from the same spots: the same field position and clock for a drive, the same down, distance and game state for a snap. Over expected is the real count minus that.', ['verse-brady', 'Brady Drives'], 'over expected net'],
+      ['nothis', 'A turnover that is not his', 'The play-by-play names who gave the ball away: the passer on an interception, the first player to fumble on a fumble. When that is a teammate, the play is left out of the quarterback\'s WPA, EPA, hinge snaps and grades, and a must-have drive it ended is left out of his record. No corrected WPA exists for such a play, so it is omitted, never re-scored. The team and the player who lost the ball keep it.', ['verse-brady', 'Brady Drives'], 'fumble receiver fumbled not on the quarterback left out omitted']]],
+    ['Play cards', [
+      ['grade', 'Snap grade', 'A 0 to 100 grade for one snap on a must-have drive: the average of read, result, impact and consequences, times a difficulty multiplier from 1.00 to 1.20. The drive grade weights each snap by how much was riding on it.', ['verse-clubs', 'Pick a team, then a drive'], 'play card grade drive grade'],
+      ['read', 'Read', 'The decision the charting records: threw to a read, threw it away, took a sack. It is never a judgement of the throw, and a checkdown grades like a first read. It is averaged with your film grade when there is one.', null, 'first read checkdown decision'],
+      ['result', 'Result', 'Expected points added by the play: 50 is break-even, two points or better is 100.', null, ''],
+      ['impact', 'Impact', 'The share of what was riding on the snap that the play took or gave back, in win probability.', null, ''],
+      ['cons', 'Consequences', 'What followed: how the drive ended (60%) and how the game ended (40%). Left out when a teammate\'s turnover ended the drive.', null, ''],
+      ['difficulty', 'Difficulty', 'Only ever adds to a grade: up to 12% for what he was up against (the spot, the defense\'s rank for that kind of down, the rush) and up to 8% for completing a hard throw. An easy completion keeps its full grade, and a deep ball that falls incomplete earns nothing for having been hard.', null, 'multiplier hard throw'],
+      ['film', 'Film call', 'Your own call from watching the play, made in the box on a play card: a 0 to 100 grade for the read, and whose turnover it was when film disagrees with the play-by-play. The team page copies them in the form the site reads.', null, 'film grade whose turnover']]],
+    ['Ratings and schedule', [
+      ['rating', 'Rating', 'An Elo rating in the FiveThirtyEight style. A win moves a team up by more when the margin is big and the opponent is good, and ratings carry over from last season pulled a third of the way back to average. It knows nothing about injuries or who is at quarterback.', ['verse-power', 'Ratings'], 'elo power ranking'],
+      ['woe', 'Wins over expectation', 'Before each game the two ratings give a chance to win. Add those up for the wins a team was expected to have; this is actual wins minus that.', ['verse-power', 'Ratings'], 'expected wins luck'],
+      ['sos', 'Schedule strength', 'The average rating, as of today, of the opponents already played and of those still to come.', ['verse-power', 'Ratings'], 'strength of schedule sos'],
+      ['ats', 'Against the spread', 'A team covers when it beats the closing spread, win or lose.', ['verse-power', 'Ratings'], 'cover line spread betting']]],
+    ['QB cards', [
+      ['4qc', 'Fourth-quarter comeback', 'The offense scores in the fourth quarter or overtime while down one score, the score ties the game or takes the lead, and the team wins or ties. Worked out from play-by-play, so it starts in 1999.', ['verse-cards', 'QB cards'], '4qc comebacks'],
+      ['gwd', 'Game-winning drive', 'The offensive score in the fourth quarter or overtime that puts the winner ahead for the last time. It goes to the quarterback with the most dropbacks on that drive.', ['verse-cards', 'QB cards'], 'gwd game winning drives'],
+      ['match', 'Closest matches', 'Quarterbacks whose first starts looked most like his, measured by winning: record, one-score games, wins against what team ratings expected, comebacks and game-winning drives. Not by passing yards.', ['verse-cards', 'QB cards'], 'comparison comps similar quarterbacks']]],
+    ['Paths and odds', [
+      ['path', 'Path', 'One way the remaining games can go that puts a team in its conference title game or the NFL playoffs. The most likely paths are ranked by the chance of every result in them happening.', ['cfp', 'College'], 'scenario paths to the title game'],
+      ['exact', 'Counted or simulated', 'When few enough games are left, every combination of results is counted exactly. Larger fields are simulated many thousands of times until the field narrows.', ['cfp', 'College'], 'exact enumeration simulation monte carlo'],
+      ['fpi', 'FPI', 'ESPN\'s Football Power Index, a rating in points. ChampCalc turns the gap between two ratings, plus home field, into a chance to win each game. That conversion is ChampCalc\'s assumption, not ESPN\'s.', ['cfp', 'College'], 'football power index espn'],
+      ['out', 'Eliminated', 'No combination of the remaining results puts the team in.', ['cfp', 'College'], 'eliminated out dead']]]];
+  function drawGloss(term) {
+    theme({ brand: '#3b2f52', hi: '#a892d8', accent: '#e2c66f', on: '#ffffff' }); setHash('glossary' + (term ? '-' + term : '')); crumb('ChampCalc', 'Definitions'); document.title = 'Definitions · ChampCalc';
+    view.innerHTML = `<div class="gl"><header class="top"><h1>What every number <span>means</span></h1><p class="lede">Each measure on the site in plain words, with the page where it is used. The rules behind Brady Drives and the play-card grade are spelled out in full on those pages.</p><div class="yard" aria-hidden="true"></div></header>
+      ${GLOSS.map(g => `<section><h2>${esc(g[0])}</h2><dl>${g[1].map(x => `<div id="def-${x[0]}"${x[0] === term ? ' class="hit"' : ''}><dt>${esc(x[1])}</dt><dd>${esc(x[2])}${x[3] ? `<br><button class="btn" data-go="${x[3][0]}">${esc(x[3][1])}</button>` : ''}</dd></div>`).join('')}</dl></section>`).join('')}</div>`;
+    if (term) setTimeout(() => { const el = document.getElementById('def-' + term); if (el) el.scrollIntoView({ block: 'center' }); }, 60);
+  }
+  view.addEventListener('click', e => { const b = e.target.closest('.gl [data-go]'); if (b) { route(b.dataset.go); window.scrollTo(0, 0); } });
+
+  /* ---------- the index: search, and everything on the site one tap away ---------- */
+  let IX = null, ixOpen = false, ixBack = null, ixPushed = false, ixSel = -1;
+  const vpages = () => (window.Verse && window.Verse.PAGES) || [], vhash = k => k === 'prep' ? 'verse' : 'verse-' + k;
+  const GLASS = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  // everything that can be found, gathered once; the files behind teams and quarterbacks arrive when they arrive
+  function ixLoad() {
+    if (IX) return IX; IX = { e: [], nfl: null };
+    const add = (g, l, sub, hash, more) => IX.e.push({ g, l, sub, hash, t: (l + ' ' + (more || '')).toLowerCase() }), again = () => { if (ixOpen) ixDraw(); };
+    if (INDEX.verse) vpages().forEach(x => add('Page', x[1], 'NFL Verse · ' + x[2], vhash(x[0]), 'nfl verse'));
+    if (INDEX.nfl) add('Page', 'NFL playoff picture', 'Seeding, paths and tiebreakers', 'nfl', 'playoffs seeds afc nfc wild card division');
+    add('Page', 'College Football Playoff odds', 'Every team\'s chance to make the field', 'cfp', 'cfp bracket college');
+    add('Page', 'Definitions', 'What every number on the site means', 'glossary', 'glossary terms help');
+    INDEX.confs.forEach(c => { add('Conference', c.name, 'Paths to the title game', c.slug, 'college conference'); (c.tl || []).forEach(t => add('College team', t[1], c.name + ' · paths to the title game', c.slug + '-' + t[0], t[2] + ' ' + c.name)); });
+    GLOSS.forEach(g => g[1].forEach(x => add('Definition', x[1], x[2].length > 96 ? x[2].slice(0, 94).replace(/\s+\S*$/, '') + '…' : x[2], 'glossary-' + x[0], x[4])));
+    if (INDEX.nfl) load('nfl').then(N => { IX.nfl = N; N.teams.forEach((t, i) => { add('NFL team', t.loc + ' ' + t.nick, `${INDEX.verse ? 'Team page' : 'Playoff paths'} · ${t.w}-${t.l}${t.t ? '-' + t.t : ''} · ${N.divName[N.div[i]]}`, INDEX.verse ? 'verse-' + t.ab : 'nfl-' + t.id, t.ab + ' ' + N.divName[N.div[i]]); if (INDEX.verse) add('Playoff paths', t.loc + ' ' + t.nick, 'Seeding and every path to the playoffs', 'nfl-' + t.id, t.ab); }); again(); }).catch(() => { });
+    if (INDEX.verse) { load('careers').then(C => { C.qbs.forEach(q => add('Quarterback', q.n, 'QB card · ' + q.r.length + ' starts, ' + q.s[0][0] + (q.s.length > 1 ? ' to ' + q.s[q.s.length - 1][0] : ''), 'verse-qb' + q.k, 'qb card career')); again(); }).catch(() => { });
+      load('verse').then(V => { [['qbs', 'Quarterback'], ['rbs', 'Running back'], ['wrs', 'Receiver']].forEach(([k, pos]) => (V[k] || []).forEach(p => add('Player', p.name, `${pos}, ${p.team} · on the team page`, 'verse-' + p.team, p.team + ' ' + pos))); again(); }).catch(() => { }); }
+    return IX;
+  }
+  const IX_ORDER = ['NFL team', 'Quarterback', 'Player', 'Page', 'Definition', 'Playoff paths', 'College team', 'Conference'];
+  function ixFind(q) {
+    const ws = q.toLowerCase().split(/\s+/).filter(Boolean); if (!ws.length) return [];
+    const hit = IX.e.filter(e => ws.every(w => e.t.includes(w))).map(e => { const l = e.l.toLowerCase(); return { e, s: l === ws.join(' ') ? 4 : l.startsWith(ws[0]) ? 3 : l.split(/[\s-]+/).some(p => p.startsWith(ws[0])) ? 2 : l.includes(ws[0]) ? 1 : 0 }; });
+    hit.sort((a, b) => b.s - a.s || IX_ORDER.indexOf(a.e.g) - IX_ORDER.indexOf(b.e.g) || a.e.l.localeCompare(b.e.l));
+    const per = {}, out = []; for (const h of hit) { per[h.e.g] = (per[h.e.g] || 0) + 1; if (per[h.e.g] <= 5 && out.length < 24) out.push(h.e); } return out;
+  }
+  function ixDraw() {
+    const q = $('ix-q').value.trim(), body = $('ix-body');
+    if (q) { const r = ixFind(q); ixSel = r.length ? 0 : -1; body.innerHTML = r.length ? r.map((e, i) => `<button class="ix-r${i === 0 ? ' on' : ''}" data-go="${esc(e.hash)}"><i>${esc(e.g)}</i><b>${esc(e.l)}</b><small>${esc(e.sub)}</small></button>`).join('') : `<p class="ix-none">Nothing matches “${esc(q)}”. Try a team, a quarterback, a page, or a term like WPA.</p>`; return; }
+    ixSel = -1; const N = IX.nfl, vp = vpages(), cur = k => lastHash === k ? ' aria-current="true"' : '';
+    const here = secs.length >= 2 ? `<h4>On this page</h4><div class="ix-pills">${secs.map(x => `<button data-sec="${esc(x.id)}"${spyCur === x.id ? ' aria-current="true"' : ''}>${esc(x.l)}</button>`).join('')}</div>` : '';
+    const pages = INDEX.verse && vp.length ? `<h4>NFL Verse</h4><div class="ix-pills">${vp.map(x => `<button data-go="${vhash(x[0])}"${cur(vhash(x[0]))}>${esc(x[1])}</button>`).join('')}</div>` : '';
+    const grid = !N ? '<p class="ix-none">Loading teams…</p>' : `<div class="ix-tm">${N.cfName.map((cf, ci) => `<div>${N.divName.map((dn, di) => N.cf[N.div.indexOf(di)] !== ci ? '' : `<h5>${esc(dn)}</h5>` + N.teams.map((t, i) => N.div[i] !== di ? '' : `<button data-go="${INDEX.verse ? 'verse-' + t.ab : 'nfl-' + t.id}" aria-label="${esc(t.loc + ' ' + t.nick)}">${logo(t)}${esc(t.ab)}</button>`).join('')).join('')}</div>`).join('')}</div><div class="ix-pills" style="margin-top:12px"><button data-go="nfl"${cur('nfl')}>Playoff picture and seeding</button></div>`;
+    body.innerHTML = here + pages + (INDEX.nfl ? '<h4>NFL teams</h4>' + grid : '') + `<h4>College</h4><div class="ix-pills"><button data-go="cfp"${cur('cfp')}>Playoff odds</button>${INDEX.confs.map(c => `<button data-go="${c.slug}">${esc(c.name)}</button>`).join('')}</div><h4>Definitions</h4><div class="ix-pills"><button data-go="glossary"${cur('glossary')}>What every number means</button></div>`;
+  }
+  // focus: true puts the cursor in the search box (the search button, the / key); false leaves the keyboard down (the breadcrumb)
+  function openIx(focus) {
+    if (ixOpen || !INDEX) return; ixOpen = true; ixBack = document.activeElement; ixLoad(); const el = $('ix'); el.hidden = false; document.body.style.overflow = 'hidden';
+    el.innerHTML = `<div class="ix-in"><div class="ix-top"><label class="ix-box">${GLASS}<input id="ix-q" type="search" placeholder="Team, quarterback, page or term" aria-label="Search ChampCalc" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label><button class="btn" id="ix-x">Close</button></div><div id="ix-body"></div></div>`;
+    ixDraw(); $('ix-q').addEventListener('input', ixDraw); $('ix-x').onclick = () => closeIx();
+    // one history entry while it is open, so the phone's Back button closes it
+    try { history.replaceState(Object.assign({}, history.state, { y: sy, h: sh }), ''); history.pushState({ ix: 1 }, ''); ixPushed = true; } catch (e) { }
+    (focus ? $('ix-q') : $('ix-x')).focus();
+  }
+  // how: 'back' when the Back button closed it, 'go' when a result was chosen (the new page then takes over the index's entry)
+  function closeIx(how) {
+    if (!ixOpen) return; ixOpen = false; $('ix').hidden = true; $('ix').innerHTML = ''; document.body.style.overflow = '';
+    if (ixPushed) { ixPushed = false; if (how === 'go') takeOver = true; else if (how !== 'back') history.back(); }
+    if (how !== 'go' && ixBack && ixBack.focus && document.contains(ixBack)) ixBack.focus();
+  }
+  function ixGo(h) { if (h === lastHash) { closeIx(); window.scrollTo(0, 0); return; } closeIx('go'); route(h); window.scrollTo(0, 0); }
+  $('ix').addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) ixGo(g.dataset.go); });
+  document.addEventListener('focusin', e => { if (ixOpen && !$('ix').contains(e.target)) { const q = $('ix-q'); if (q) q.focus(); } });
+  document.addEventListener('keydown', e => {
+    if (ixOpen) { if (e.key === 'Escape') { e.preventDefault(); return closeIx(); } const rs = Array.from(document.querySelectorAll('#ix-body .ix-r')); if (!rs.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); ixSel = (Math.max(0, ixSel) + (e.key === 'ArrowDown' ? 1 : rs.length - 1)) % rs.length; rs.forEach((r, i) => r.classList.toggle('on', i === ixSel)); rs[ixSel].scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter' && document.activeElement === $('ix-q') && ixSel >= 0) { e.preventDefault(); ixGo(rs[ixSel].dataset.go); } return; }
+    if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') && !document.querySelector('.pc, .v-gfx, .ov')) { e.preventDefault(); openIx(true); }
+  });
+  $('foot').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; if (b.dataset.f === 'ix') openIx(true); else if (b.dataset.f === 'top') window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); else { route('glossary'); window.scrollTo(0, 0); } });
+  $('bar-home').onclick = () => { if (!INDEX) return; go(INDEX.verse ? 'verse' : 'cfp'); window.scrollTo(0, 0); };
+  $('bar-crumb').onclick = () => openIx(false); $('bar-find').onclick = () => openIx(true);
+
+  window.CC = { palette, logo, pc, fmt, theme, view, setHash, load, subnav, crumb, esc, edges, lum: h => lum(rgb(h)), go: (a, b, c) => go(a, b, c), route: h => route(h), cache: k => cache[k] };
   function foot() {
     const m = INDEX.model, b = new Date(INDEX.built);
-    $('foot').innerHTML = `<p>Data: results, schedules, FPI ratings, CFP rankings, colors and logos come from ESPN's public API, pulled at build time. Last built ${b.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. The site rebuilds itself on a schedule during the season.</p>
+    $('foot').innerHTML = `<p class="foot-nav"><button class="btn" data-f="ix">Search and index</button><button class="btn" data-f="gl">What every number means</button><button class="btn" data-f="top">Back to the top</button></p><p>Data: results, schedules, FPI ratings, CFP rankings, colors and logos come from ESPN's public API, pulled at build time. Last built ${b.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. The site rebuilds itself on a schedule during the season.</p>
       <p>Model: each game's win probability is the FPI rating gap plus ${m.hfa} points of home field, with a ${m.sd}-point standard deviation. That conversion is ChampCalc's assumption, not ESPN's. Conferences with ${m.exactMax} or fewer games left are enumerated exactly; larger ones use ${fmt(m.mcN)} simulations until the field narrows.</p>
-      <p>NFL Verse: EPA, WPA, success rate and CPOE come from nflverse play-by-play; box-score stats and the record books come from nflverse weekly player stats, regular season since 1999. Storylines are generated by rules from that data, not written by hand. One correction is made to WPA: no touchdown counts against the team that scored it, so the few the model marks as a loss of win probability are scored as no movement. Brady Drives and hinge snaps use tables estimated from nflverse play-by-play since 1999; the rules and the audit are on the Brady Drives tab. QB cards use starting quarterbacks and results since 1950 from FiveThirtyEight's NFL Elo data (CC BY 4.0), kept current by nfelo. Team ratings follow the same Elo method. Schedules and closing lines come from the nflverse schedule file, tracking numbers from NFL Next Gen Stats via nflverse, weekly roster status from nflverse, and play charting from FTN Data via nflverse (CC BY-SA 4.0). Play cards are diagrams drawn from that charting and the play-by-play, not from player tracking; time to throw, pressure, route, coverage and personnel for single snaps are also FTN Data via nflverse (CC BY-SA 4.0), published after each season ends.</p>
+      <p>NFL Verse: EPA, WPA, success rate and CPOE come from nflverse play-by-play; box-score stats and the record books come from nflverse weekly player stats, regular season since 1999. Storylines are generated by rules from that data, not written by hand. Two corrections are made to WPA. No touchdown counts against the team that scored it, so the few the model marks as a loss of win probability are scored as no movement. And a turnover that was not the quarterback's (a teammate lost the ball) is left out of his WPA, EPA, drive record and grades; it is omitted, not re-scored, and the team keeps it. Brady Drives and hinge snaps use tables estimated from nflverse play-by-play since 1999; the rules and the audit are on the Brady Drives tab. QB cards use starting quarterbacks and results since 1950 from FiveThirtyEight's NFL Elo data (CC BY 4.0), kept current by nfelo. Team ratings follow the same Elo method. Schedules and closing lines come from the nflverse schedule file, tracking numbers from NFL Next Gen Stats via nflverse, weekly roster status from nflverse, and play charting from FTN Data via nflverse (CC BY-SA 4.0). Play cards are diagrams drawn from that charting and the play-by-play, not from player tracking; time to throw, pressure, route, coverage and personnel for single snaps are also FTN Data via nflverse (CC BY-SA 4.0), published after each season ends.</p>
       <p>NFL playoffs: the same approach with ESPN's NFL FPI, 1.8 points of home field and a 13.2-point standard deviation, simulated season by season.</p>
       <p>ChampCalc is an independent fan project, not affiliated with ESPN, the CFP, the NFL or any conference, school or team.</p>`;
   }
-  window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== lastHash) route(h); });
-  function route(h) { const m = /^([a-z0-9]+)(?:-([A-Za-z0-9]+))?$/.exec(h || ''); if (!m) return go(INDEX.verse ? 'verse' : 'sec', INDEX.verse ? undefined : '201'); return go(m[1], m[2]); }
-  load('index').then(j => { INDEX = j; foot(); let h = location.hash.slice(1); if (!h) { try { h = localStorage.getItem('champcalc') || ''; } catch (e) { } } route(h || (INDEX.verse ? 'verse' : 'sec-201')); }).catch(fail);
+  // Back and Forward: close the index if it is open; a change of address shows that page and returns to the place on it
+  window.addEventListener('popstate', e => { if (ixOpen) { ixPushed = false; closeIx('back'); } const h = location.hash.slice(1); if (!INDEX || !h || h.split('~')[0] === lastHash) return; lastHash = h; takeOver = true; restoring = true; route(h); restore(e.state); });
+  // an address typed or pasted in: the browser has already made its entry
+  window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (INDEX && h && h !== lastHash) { lastHash = h.split('~')[0]; route(h); window.scrollTo(0, 0); } });
+  // an address is section-page, and a team page's address can carry one drive and snap after a ~ (the play card writes those)
+  function route(h) { const part = String(h || '').split('~'), m = /^([a-z0-9]+)(?:-([A-Za-z0-9]+))?$/.exec(part[0]); if (!m) return go(INDEX.verse ? 'verse' : 'sec', INDEX.verse ? undefined : '201'); return go(m[1], m[2], false, part[1]); }
+  load('index').then(j => { INDEX = j; foot(); let h = location.hash.slice(1); if (!h) { try { h = localStorage.getItem('champcalc') || ''; } catch (e) { } } route(h || (INDEX.verse ? 'verse' : 'sec-201')); if (history.state && history.state.y && location.hash.slice(1) === h) restore(history.state); }).catch(fail);
 })();
